@@ -23,23 +23,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Use the preinstalled Android SDK
-        run: |
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "sdk.dir=$SDK" > src/local.properties
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
       - name: Build APK
-        working-directory: src
-        run: gradle --no-daemon assembleRelease
+        run: bash src/ci/build.sh
 
       - name: Publish APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: SayDo build ${{ github.run_number }}
-          files: src/app/build/outputs/apk/release/app-release.apk
+          body_path: src/out/notes.txt
+          files: src/out/SayDo.apk
