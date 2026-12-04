@@ -28,6 +28,9 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Build APK
+        env:
+          SAYDO_KEYSTORE_B64: ${{ secrets.SAYDO_KEYSTORE_B64 }}
+          SAYDO_KEY_PASSWORD: ${{ secrets.SAYDO_KEY_PASSWORD }}
         run: bash src/ci/build.sh
 
       - name: Publish APK
