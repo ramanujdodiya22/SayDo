@@ -1,30 +1,20 @@
-# SayDo Focus
+# SayDo Flow 2
 
-This Android prototype installs as **SayDo Focus** alongside SayDo Beta. The two apps keep separate data. No personal tasks or keys are bundled.
+Try **Capture a thought → Use example → Save & find tasks**. Check the two suggested tasks, choose a time or skip an action. Try Review later, close the app and resume from Home. Add the tasks and open the linked note. Tap the task name in the note to start or edit it. Completing it updates the same task everywhere.
 
-## Try it
+Use the wave to dictate. Hold it for the original command menu and continuous Talk. Park a thought in focus mode to return to it from Home later. Existing Notes, sharing, links and photo capture remain available.
 
-Open the branch's Actions run and download **SayDo-Focus** from Artifacts. Extract the ZIP and open SayDo-Focus.apk on an Android 8 or newer test phone. This is a debug build signed with a temporary key. Keep the existing beta installed. Later prototype builds signed by different temporary keys may require removing only the prototype and its test data.
+The new Home path saves locally first and offers optional AI extraction through your configured provider. English rules recognize selected action verbs, checklists and simple dates. Check the preview, especially names and dates. Notes saved through the older Notes and Share flows may use the configured provider automatically. Do not use sensitive content for testing. Speech may send audio to your phone's speech service. The prototype has a separate app ID, a disposable debug key, and no beta updater. It does not import earlier data. A later CI build with a different debug key will not install over this test package.
 
-1. Tap **Try a practice task** on an empty Home screen.
-2. Choose **Help me start** and **Make it smaller**. Return to the step and tap **Step done**.
-3. Leave a note, close the app and reopen it. Tap **Continue**. Check that the second step and your note are present.
-4. Finish the last step and try **Undo**.
-5. Tap the wave for continuous speech. Hold it for typing or scanning. Try “Call Mom tomorrow at 6 PM”. Simple commands use the existing local parser. For more complex tasks configure your provider in Settings. With no AI provider, unparsed thoughts become a single unscheduled to-do.
+## Build
 
-The first step suggestions for “Make it smaller” use local rules. **Suggest steps with AI** uses the configured provider. The default CI build omits optional Nano support and includes OCR. Voice recognition depends on your chosen speech service. Cloud parsing may send task titles, notes, dates, people or other context to your provider. Use sample data for testing.
-
-## Build from source
-
-Unpack the same archive format used by the beta. From the repository root with JDK 17, Gradle 8.11.1 and Android SDK 35 installed, run the following commands.
+The project uses the same project.b64 archive as the beta. In a fresh directory with JDK 17, Android SDK 35 and Gradle 8.11.1:
 
 ```sh
-mkdir -p src
+mkdir src
 base64 -d project.b64 | tar xJ -C src
 cd src
 gradle --no-daemon :app:assembleDebug -PwithNano=false
 ```
 
-The APK is in `app/build/outputs/apk/debug/app-debug.apk`. The automated emulator exercise is in `ci/focus_smoke.py` inside the archive. It expects a fresh test emulator with an APK named SayDo-Focus.apk in the working directory.
-
-This branch is for testing only. Its build workflow never publishes a release. Keep its workflow and application ID separate from main.
+Download SayDo-Flow from the Actions run and extract the APK. The test uses a disposable Android 14 emulator. Keep this workflow and application ID separate from main. No release or signing keys are used.
