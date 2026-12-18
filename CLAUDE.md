@@ -13,6 +13,20 @@ When Ramanuj asks for a feature or reports a bug, do not build only the literal 
 3. **Then recommend the bigger extras as a short numbered list for him to approve.** These are new features (budgets, categories, charts, auto-capture…), each with one line on why it helps. Don't build those without his yes.
 4. **Bugs:** fix the cause, then check for the same bug anywhere else in the app (other screens, other input paths, light and dark), and say what else you checked.
 
+## Every feature must be connected everywhere
+
+A new kind of thing (notes, expenses, bookmarks…) is not done until it works from every way in. Check each one:
+
+- [ ] **Centre AI box**: phone-side reader (`Route.kt` / `Commands.kt`) for the obvious phrases, *and* the AI reply format + rules in `AiClient.systemPrompt` for everything else
+- [ ] **Talk mode** (uses the same Assistant; per-line Undo must cover the new thing)
+- [ ] **"Here's what I'll do" preview sheet** shows it with the right label (not "NEW TO-DO")
+- [ ] **Undo** removes it
+- [ ] **Share menu and text selection** (`SendActivity`)
+- [ ] **Search**, **backups** (`Backup.kt`), **widgets**, **light and dark**
+- [ ] **Phrase tests** (`app/src/test/.../PhraseTest.kt`): add real sentences for the new thing *and* sentences that must NOT become it. CI runs these before every build; a failure stops the build.
+
+The "Note : Paul Graham's essays became a to-do" bug happened because Notes was built as a screen but never connected to the AI box. Don't repeat it.
+
 ## Standing preferences
 
 - Everything in 1–2 taps. No dropdowns: use pills. No grey Android dialogs: use `Sheets` (bottom sheets). Show results with `Banner` (with Undo where it changes data).
