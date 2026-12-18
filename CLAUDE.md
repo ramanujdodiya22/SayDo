@@ -29,6 +29,9 @@ The "Note : Paul Graham's essays became a to-do" bug happened because Notes was 
 
 ## Standing preferences
 
+- App layout (7.1): bottom bar Today · Projects · capture · Notes · Money. Things set up once (routines and alarms, goals, Focus timer, progress, sync, settings) live on the "You" page behind the initials. Today has a one-tap Focus pill.
+- Focus timer: no ready-made labels; time is plain "Focus" unless he adds a label. Four faces (ring, disk, flip, big numbers) chosen in settings or by tapping the timer.
+
 - Everything in 1–2 taps. No dropdowns: use pills. No grey Android dialogs: use `Sheets` (bottom sheets). Show results with `Banner` (with Undo where it changes data).
 - Calm, premium, minimal; nothing that looks "vibe coded". No sparkle icons, no emoji as icons (use the Lucide line icons in `res/drawable/ic_*.xml`).
 - Design: oil-ui look (serif titles, hairline-separated rows in one surface card, flat accent, no gradients or glow) with the awesome-ux-skills behaviour (show what the AI understood, ask when unsure, Undo everywhere, one suggestion at a time).
