@@ -22,7 +22,7 @@ A new kind of thing (notes, expenses, bookmarks…) is not done until it works f
 - [ ] **"Here's what I'll do" preview sheet** shows it with the right label (not "NEW TO-DO")
 - [ ] **Undo** removes it
 - [ ] **Share menu and text selection** (`SendActivity`)
-- [ ] **Search**, **backups** (`Backup.kt`), **widgets**, **light and dark**
+- [ ] **Search**, **backups** (`Backup.kt`), **sync** (`Relay.items()/write()`), **widgets**, **light and dark**
 - [ ] **Phrase tests** (`app/src/test/.../PhraseTest.kt`): add real sentences for the new thing *and* sentences that must NOT become it. CI runs these before every build; a failure stops the build.
 
 The "Note : Paul Graham's essays became a to-do" bug happened because Notes was built as a screen but never connected to the AI box. Don't repeat it.
@@ -35,7 +35,8 @@ The "Note : Paul Graham's essays became a to-do" bug happened because Notes was 
 - Every screen must work in **Minimal light and Minimal dark**. A selected option must be obvious: solid ink pill with ✓; unselected = thin outline. Colours show as small dots, never as the only signal.
 - Simple, clear explanations in replies; no jargon.
 - Dropped on purpose: PostHog analytics, 7-day feedback, Reddit link, spoken replies in talk mode.
-- Data stays on the phone (JSON files in app storage) and must be included in `Backup.kt`.
+- Data lives on the phone (JSON files in app storage) and must be included in `Backup.kt`.
+- **Sync** (his choice: no accounts): `Relay.kt` pairs phones and shares lists with a QR/invite code; changes are AES-encrypted and pass through the public ntfy.sh relay (live while open, every 15 min in the background, catch-up after 12 h). `Sync.kt` is the optional Google Drive copy. Any new store must be added to `Relay.items()`/`write()` and `Sync.localState()`, or it won't sync. Alarms stay per phone on purpose.
 
 ## Building and shipping
 
