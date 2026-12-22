@@ -1,1 +1,133 @@
-document.body.textContent='SayDo · Windows host check'
+import React,{useState as state,useEffect as effect,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {motion,AnimatePresence,Reorder} from 'motion/react'
+import {listen} from '@tauri-apps/api/event'
+import {invoke} from '@tauri-apps/api/core'
+import {getCurrentWebview} from '@tauri-apps/api/webview'
+import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,Pin,Camera,Bot,Bell,AudioLines,Languages,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
+import {native,read,save,visible,edit,sync,pair,sys,http} from './data'
+import './style.css'
+let db:any,prefs:any,busy=false,locked=false
+const pad=n=>String(n).padStart(2,'0'),fmt=n=>pad(Math.floor(n/60))+':'+pad(Math.floor(n%60))
+const date=(n=Date.now())=>new Date(n).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})
+const hhmm=n=>new Date(n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
+const pages=['Home','Tray','Widgets','Tools'],icons=[House,Inbox,PanelsTopLeft,LayoutGrid]
+const digits=['0e11111111110e','040c040404040e','0e11010204081f','1e01010e01011e','02060a121f0202','1f10101e01011e','0e10101e11110e','1f010204080808','0e11110e11110e','0e11110f01010e']
+function Dots({time}){
+ return <svg viewBox="0 0 134 35" className="dots">{[...time].map((c,i)=>Array.from({length:35},(_,j)=>{
+ const r=Math.floor(j/5),k=j%5,code=c===':'?[2,4].includes(r)?4:0:parseInt(digits[+c].slice(r*2,r*2+2),16)
+ return <circle key={j} cx={i*27+k*5+3} cy={r*5+2} r="1.83" fill="white" opacity={(code&(16>>k))?1:.11}/>
+ }))}</svg>
+}
+function App(){
+ const [opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Paired':'Pair phone'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Notepad','Timer','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[lyrics,verse]=state<any[]>([]),[options,update]=state({...prefs}),[message,say]=state(''),[agent,report]=state<any>({}),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[result,translate]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
+ const live=useRef<any>({}),box=useRef<HTMLDivElement>(null)
+ const list:any[]=Object.values(visible(db)).sort((a:any,b:any)=>(a.dueAt||1e14)-(b.dueAt||1e14)||b.createdAt-a.createdAt)
+ const tasks=list.filter(t=>!!t.done===done),events=list.filter(t=>t.dueAt&&!t.done)
+ const remain=timing.end?Math.max(0,Math.ceil((timing.end-now)/1000)):timing.left
+ const running=!!timing.end
+ const level=options.level||'Balanced',still=level==='Still'||options.motion===false
+ const change=(v)=>{Object.assign(prefs,v);update({...prefs});save('desktop',prefs)}
+ const go=v=>{open(true);set(v)}
+ const reset=(seconds=timing.total,mode=timing.mode)=>timer({mode,total:seconds,left:seconds,end:0})
+ const toggle=()=>{clock(Date.now());timer({...timing,left:remain||timing.total,end:running?0:Date.now()+1000*(remain||timing.total)})}
+ function notify(text){
+   say(text);log(a=>[text,...a].slice(0,30));setTimeout(()=>say(''),5000)
+   try{const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();g.gain.value=.08;g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.7);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.7);o.onended=()=>c.close()}catch{}
+ }
+ async function check(){
+   if(!db.topic||busy)return
+   busy=true;info('Checking…')
+   try{info(await sync(db));await save('state',db);refresh(n=>n+1)}catch{info('Offline · retry')}finally{busy=false}
+ }
+ function commit(t){
+   if(t.recurrence&&t.recurrence!=='none')return notify('Edit recurring tasks on Android')
+   edit(db,{...t,changedAt:Date.now()});save('state',db);refresh(n=>n+1);form(null);check()
+ }
+ function editor(t=null,event=false){
+   form(t||{id:crypto.randomUUID(),title:'',done:false,project:db.project||'',createdAt:Date.now(),recurrence:'none',dueAt:event?Math.ceil((Date.now()+60000)/3600000)*3600000:0});go('Edit task')
+ }
+ const append=(kind,value)=>collect(a=>[{kind,value},...a.filter(x=>x.value!==value)].slice(0,40))
+ live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false)open(true)},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')editor();else go('Settings')},append}
+ effect(()=>{
+   let exit:any,disposed=false,un:any[]=[]
+   const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},180)}
+   const key=e=>{if(e.key==='Escape'){(document.activeElement as any)?.blur();pin(false);open(false)}}
+   window.addEventListener('keydown',key)
+   if(native){
+     listen<boolean>('inside',e=>onInside(e.payload)).then(f=>un.push(f))
+     listen<string>('shortcut',e=>live.current.key(e.payload)).then(f=>un.push(f))
+     getCurrentWebview().onDragDropEvent(e=>{if(e.payload.type==='drop'){e.payload.paths.forEach(p=>append('Files',p));go('Tray')}}).then(f=>un.push(f))
+   }
+   let last='',pending=false
+   const poll=async()=>{
+     if(!native||pending)return
+     pending=true
+     try{
+       if(prefs.clipboard){const v=await sys('read');if(v&&v!==last&&v.length<50000&&!v.includes('SAYDO1:'))append(/^https?:/.test(v)?'Links':/^#[0-9a-f]{6}$/i.test(v)?'Colors':v.includes('\n')?'Code':'Text',v);last=v}
+       if(live.current.view==='Agents')report(JSON.parse((await sys('agent'))||'{}'))
+       if(live.current.view==='Home'||!live.current.opened)track(await invoke('media')||{})
+     }catch{}finally{pending=false}
+   }
+   const a=setInterval(()=>clock(Date.now()),500),b=setInterval(()=>live.current.check(),30000),c=setInterval(poll,2000)
+   poll();check()
+   return ()=>{disposed=true;[a,b,c].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
+ },[])
+ effect(()=>{if(native){const updateBounds=()=>invoke('bounds',{w:opened?Math.min(854,innerWidth):236,h:opened?box.current?.offsetHeight||350:36});const o=new ResizeObserver(updateBounds);o.observe(box.current!);updateBounds();return()=>o.disconnect()}},[opened,view])
+ effect(()=>{prefs.timer=timing;save('desktop',prefs)},[timing])
+ const seen=useRef(new Set())
+ effect(()=>{
+  if(running&&!remain){notify(timing.mode+' complete');reset()}
+  for(const t of list)if(!t.done)for(const v of t.reminders||[])if(now>=v&&now-v<60000&&!seen.current.has(t.id+v)){seen.current.add(t.id+v);notify(t.title)}
+ },[now])
+ effect(()=>verse([]),[song.title])
+ function row(t){return <div key={t.id} className="row"><button className="check" aria-label="Toggle completion" onClick={()=>commit({...t,done:!t.done,completedAt:t.done?0:Date.now(),doneBy:t.done?'':'Desktop'})}>{t.done&&<Check/>}</button><button onClick={()=>editor(t)}>{t.title}</button>{!!t.dueAt&&<small>{hhmm(t.dueAt)}</small>}</div>}
+ const tabs=(a,selected,fn)=><div className="tabs">{a.map(x=><button className={selected===x?'on':''} key={x} onClick={()=>fn(x)}>{x}</button>)}</div>
+ function card(k){
+  const taskCard=k==='Tasks'
+  return <Reorder.Item key={k} value={k} className={'card '+k} whileDrag={{scale:1.035,zIndex:10}} onDragEnd={()=>{prefs.order=live.current.order;save('desktop',prefs)}} dragMomentum={false}>
+   <i className="grip"/><div className="wave"/><div className="land"/>
+   {k==='Timer'?<>
+    {tabs(['Focus','Timer','Alarm'],timing.mode,v=>{if(!running)reset(v==='Focus'?1500:300,v)})}
+    <Dots time={fmt(remain)}/><center>{running?'Running':remain!==timing.total?'Paused':'Ready'}</center>
+    <div className="progress"><i style={{width:100*(1-remain/timing.total)+'%'}}/></div>
+    <div className="controls"><button className="start" onClick={toggle}>{running?'Pause':remain===timing.total?'Start':'Resume'}</button><button onClick={()=>reset()}><RotateCcw/></button></div>
+    {timing.mode==='Alarm'?<input type="time" aria-label="Alarm time" onChange={e=>{const d=new Date(),[h,m]=e.target.value.split(':').map(Number);d.setHours(h,m,0,0);if(+d<Date.now())d.setDate(d.getDate()+1);if(isFinite(+d))reset(Math.ceil((+d-Date.now())/1000))}}/>:<div className="presets">{[15,25,45].map(n=><button key={n} className={timing.total===60*n?'on':''} onClick={()=>reset(n*60)}>{n}m</button>)}<button onClick={()=>go('Custom timer')}>Custom</button></div>}
+   </>:<>
+    <h2>{taskCard?"Today’s tasks":k}</h2>
+    {taskCard?<>{tabs(['To do','Completed'],done?'Completed':'To do',x=>finish(x==='Completed'))}<div className="scroll">{tasks.length?tasks.map(row):"You’re all caught up."}</div></>:k==='Notepad'?<><small>{date()}</small><textarea aria-label="Quick note" value={note} onChange={e=>{write(e.target.value);prefs.note=e.target.value;save('desktop',prefs)}}/><small>{note.trim()?note.trim().split(/\s+/).length:0} words</small></>:<><small>Today · {new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</small><div className="scroll">{events.length?events.map(t=><button className="event" key={t.id} onClick={()=>editor(t)}>{t.title}<small>{date(t.dueAt)} · {hhmm(t.dueAt)}</small></button>):'No events today.'}</div></>}
+    {k!=='Notepad'&&<button className="add" onClick={()=>editor(null,!taskCard)}><Plus/>{taskCard?'Add a task…':'Add an event…'}<Clock3/></button>}
+   </>}
+  </Reorder.Item>
+ }
+ live.current.order=items
+ const today=new Date(now),day=today.getDate(),suffix=day>10&&day<14?'th':({1:'st',2:'nd',3:'rd'}[day%10]||'th')
+ const filtered=clips.filter(c=>(filter==='All'||filter===c.kind)&&c.value.toLowerCase().includes(query.toLowerCase()))
+ const active=lyrics.filter(x=>x[0]<=song.pos).length-1
+ function page(){
+  switch(view){
+   case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><button onClick={()=>go('Pair Windows')}>{status}</button></div><Reorder.Group axis="x" values={items} onReorder={reorder} className="cards">{items.map(card)}</Reorder.Group></>
+   case 'Home':return <div className="music" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}><section><div className="song"><div className="cover">{!song.art&&<Music/>}</div><div><h1>{song.title||'No media playing'}</h1>{song.artist||'Start Spotify or YouTube'}</div></div><div className="seek">{fmt(song.pos||0)}<div className="progress"><i style={{width:Math.min(100,(song.pos||0)*100/(song.end||1))+'%'}}/></div>{fmt(song.end||0)}</div><center>{[SkipBack,song.playing?Pause:Play,SkipForward].map((Icon,i)=><button key={i} onClick={()=>sys(['prev','play','next'][i])}><Icon/></button>)}</center></section><aside>{options.widget==='Clock'?<h1>{hhmm(now)}</h1>:options.widget==='Focus'?<Dots time={fmt(remain)}/>:options.widget==='Calendar'?<h1>{date()}</h1>:lyrics.length?<><b>{lyrics[active]?.[1]}</b><p>{lyrics[active+1]?.[1]}</p></>:<button disabled={!song.title} onClick={async()=>{try{const data=JSON.parse(await http('https://lrclib.net/api/search?'+new URLSearchParams({track_name:song.title,artist_name:song.artist||''})));const l=data.find(v=>v.syncedLyrics)?.syncedLyrics||'';const a=Array.from(l.matchAll(/\[(\d+):([\d.]+)\](.*)/g),([_,m,s,t])=>[+m*60 + +s,t]);verse(a);if(!a.length)say('No synced lyrics found')}catch{say('Lyrics unavailable')}}}>Find lyrics on LRCLIB</button>}<button onClick={()=>go('Customise')}>Customise</button></aside></div>
+   case 'Customise':return <section><h1>Home widget</h1>{tabs(['Lyrics','Focus','Clock','Calendar'],options.widget||'Lyrics',v=>{change({widget:v});go('Home')})}</section>
+   case 'Tray':return <><div className="heading"><Search/><input placeholder="Search clipboard and files" value={query} onChange={e=>search(e.target.value)}/><button onClick={()=>collect([])}>Clear</button></div>{tabs(['All','Text','Links','Colors','Code','Files'],filter,select)}<div className="clips">{filtered.length?filtered.map(c=><button key={c.value} onClick={()=>sys('copy',c.value)}>{c.kind==='Files'&&<Folder/>}{c.kind==='Colors'&&<i style={{background:c.value}}/>}{c.value.slice(0,120)}<small>{c.kind} · Copy {c.kind==='Files'?'path':''}</small></button>):<p>Drop files here · {options.clipboard?'History clears on exit':'Clipboard history is off'}</p>}</div></>
+   case 'Tools':return <><div className="tools">{[AudioLines,Camera,Bot,Bell].map((Icon,i)=><button key={i} onClick={()=>i<2?sys(i?'camera':'audio'):go(i===2?'Agents':'Notifications')}><div className={'pixel p'+i}><Icon/><div className="land"/></div><h2>{['Audio','Camera','Agents','Notifications'][i]}</h2>{['Per-app volume','Photo and video','Local progress','Alerts and history'][i]}</button>)}</div><button onClick={()=>go('Translation')}><Languages/> Translation</button></>
+   case 'Agents':return <section><h1>{agent.name||'Agents'}</h1><p>{agent.status||'Waiting for the SayDo agent bridge'}</p></section>
+   case 'Notifications':return <section><h1>Notifications</h1>{alerts.map((v,i)=><p key={i}>{v}</p>)}<button onClick={()=>sys('notifications')}>Windows notifications</button></section>
+   case 'Translation':return <form onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{translate(JSON.parse(await http('https://api.mymemory.translated.net/get?'+new URLSearchParams(f as any))).responseData.translatedText)}catch{translate('Translation unavailable')}}}><input name="q" placeholder="Type to translate" required/><input aria-label="Languages" name="langpair" defaultValue="en|fr"/><button>Translate via MyMemory</button><p>{result}</p></form>
+   case 'Edit task':return <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(!String(f.get('title')).trim())return;const when=e.currentTarget.querySelector('input[type=datetime-local]') as HTMLInputElement;const dueAt=when.value===when.defaultValue?task.dueAt:Date.parse(when.value)||0;commit({...task,title:String(f.get('title')).trim(),dueAt,...(dueAt===task.dueAt?{}:{allDay:false,reminders:dueAt?[dueAt]:[]})});go('Widgets')}}><h1>{task.title?'Edit task':'New task'}</h1><input autoFocus name="title" placeholder="What needs doing?" required defaultValue={task.title}/><input type="datetime-local" name="when" defaultValue={task.dueAt?new Date(task.dueAt-new Date(task.dueAt).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/><button>Save</button><small>Changing the time sets one reminder at the deadline.</small></form>
+   case 'Custom timer':return <form onSubmit={e=>{e.preventDefault();reset(Number(new FormData(e.currentTarget).get('minutes'))*60);go('Widgets')}}><input type="number" min="1" max="1440" name="minutes" required placeholder="Minutes"/><button>Set timer</button></form>
+   case 'Pair Windows':return db.topic?<section><h1>{status}</h1><button onClick={check}>Refresh</button><button onClick={()=>{db.want=true;db.ready=false;check()}}>Request fresh phone copy</button></section>:<form onSubmit={e=>{e.preventDefault();try{const s=pair(String(new FormData(e.currentTarget).get('code')));if(s.project&&Object.keys(db.tasks).length){info('Use a personal invite');return}Object.values(db.tasks).forEach(t=>edit(s,t));db=s;save('state',db);check();go('Widgets')}catch{info('Invalid invite')}}}><h1>Pair Windows</h1><p>Android → initials → Pair Windows. Local tasks will be shared with your personal list.</p><input type="password" name="code" placeholder="Private invite" required/><button>Pair and sync</button></form>
+   case 'Settings':return <section><h1>Settings</h1>{tabs(['Best','Balanced','Light','Still'],level,v=>change({level:v,motion:v!=='Still'}))}<p/><button onClick={()=>change({clipboard:!options.clipboard})}>Clipboard history · {options.clipboard?'On':'Off'}</button><button onClick={()=>change({hover:options.hover===false})}>Hover · {options.hover===false?'Off':'On'}</button><button onClick={()=>go('Pair Windows')}>{status}</button><button onClick={()=>sys('quit')}>Quit</button><p>Ctrl + Alt + Space  ·  Add task　 N  ·  Next track　 T  ·  Timer</p></section>
+  }
+ }
+ return <motion.div ref={box} layout className={'island '+(opened?'expanded':'compact')} transition={still?{duration:0}:{type:'spring',stiffness:480,damping:39,mass:.85}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>!opened&&open(true)}>
+ <AnimatePresence initial={false} mode="popLayout"><motion.div key={opened?view:'collapsed'} initial={{opacity:0,y:-6}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:still?0:level==='Light'?.09:.16}}>
+ {opened?<><header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>go('Settings')}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>{page()}</>:<div className="mini">{running?<Timer/>:<PanelsTopLeft/>}<b>{message|| (running?fmt(remain):song.title||tasks[0]?.title||'SayDo')}</b><small>{hhmm(now)}</small></div>}
+ </motion.div></AnimatePresence></motion.div>
+}
+async function boot(){
+ db={tasks:{},pending:{},project:'',...await read('state')};prefs=await read('desktop')
+ createRoot(document.getElementById('root')!).render(<App/>)
+ if(native)setTimeout(async()=>{if(document.querySelector('.island button,.mini'))await invoke('ready')},1000)
+}
+boot().catch(()=>document.body.textContent='Cannot read saved SayDo data. No files changed.')
