@@ -19,16 +19,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: 'python -m pip install --only-binary=:all: cryptography pywin32 pyinstaller'
+      - run: 'python -m pip install --only-binary=:all: cryptography pywin32 pillow pystray pyinstaller'
       - run: python -m unittest -v
-      - run: python -m PyInstaller --clean --noconfirm --windowed --onefile --name SayDoDesktop island.pyw
+      - run: python -m PyInstaller --clean --noconfirm --windowed --hidden-import pystray._win32 --onefile --name SayDoDesktop island.pyw
       - name: Test the packaged app with disposable data
         run: |
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'saydo-test'
           $p = Start-Process .\dist\SayDoDesktop.exe -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(60000)) { $p.Kill($true); throw 'App timed out' }
           if ($p.ExitCode -ne 0 -or !(Test-Path "$env:LOCALAPPDATA\SayDoDesktop\passed")) { throw 'App test failed' }
-          Get-Content "$env:LOCALAPPDATA\SayDoDesktop\passed" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:LOCALAPPDATA\SayDoDesktop\passed" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
           Get-FileHash .\dist\SayDoDesktop.exe
       - uses: actions/upload-artifact@v4
         with:
