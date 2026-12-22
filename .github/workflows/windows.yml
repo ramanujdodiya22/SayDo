@@ -36,3 +36,8 @@ jobs:
           name: SayDo-Windows-x64
           path: desktop/dist/*.exe
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-check
+          path: desktop/widgets.png
+          retention-days: 1

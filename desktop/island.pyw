@@ -58,12 +58,15 @@ def tasks():
 def lines():
     return sorted(tasks().values(),key=lambda t:(bool(t.get('done')),t.get('dueAt') or 10**16,-t.get('createdAt',0)))
 def size(w,h):
+    global lastsize
+    if lastsize==(w,h):return
+    lastsize=(w,h)
     root.geometry('%dx%d+%d+0'%(w,h,(root.winfo_screenwidth()-w)//2))
     if WIN:
-        root.update_idletasks()
         api=ctypes.windll.user32
         hwnd=api.GetParent(root.winfo_id()) or root.winfo_id()
-        region=ctypes.windll.gdi32.CreateRoundRectRgn(0,0,w+1,h+1,40,40)
+        gdi=ctypes.windll.gdi32
+        region=gdi.CreateRoundRectRgn(0,-26,w+1,h+1,46 if h>55 else 24,46 if h>55 else 24)
         if not api.SetWindowRgn(hwnd,region,True):
             ctypes.windll.gdi32.DeleteObject(region)
 def button(parent,title,fn,color=white):
@@ -251,21 +254,27 @@ def battery():
         if ctypes.windll.kernel32.GetSystemPowerStatus(data) and data[2]<=100:
             return '  '+str(data[2])+'%'
     return ''
-motion=0
+motion=None
+goal=None
+lastsize=(0,0)
 def resize(w,h):
-    global motion
-    motion+=1
-    token=motion
-    x,y=root.winfo_width(),root.winfo_height()
+    global motion,goal
+    if goal==(w,h):return
+    goal=(w,h)
+    if motion is not None:root.after_cancel(motion);motion=None
+    x,y=lastsize
     level=prefs.get('level','Balanced')
-    steps={'Best':22,'Balanced':15,'Light':7,'Still':1}[level]
-    if smoke or level=='Still' or not enabled('motion') or y<10 or abs(h-y)<20:return size(w,h)
-    def frame(i):
-        if token!=motion:return
-        f=(1-i/steps)**3*(1-1.65*i/steps)
+    if level=='Still' or not enabled('motion') or not x:return size(w,h)
+    period=(.248 if w>x else .183) if level!='Light' else .145
+    start=time.perf_counter()
+    def frame():
+        global motion
+        motion=None
+        t=min(1,(time.perf_counter()-start)/period)
+        f=(1-t)**3*(1+1.5*t)
         size(round(w+(x-w)*f),round(h+(y-h)*f))
-        if i<steps:root.after(12 if level=="Best" else 16,frame,i+1)
-    frame(1)
+        if t<1:motion=root.after({'Best':7,'Balanced':12,'Light':20}[level],frame)
+    frame()
 
 def short(s,n):
     s=' '.join(s.split())
@@ -299,12 +308,12 @@ def pin():
     title.config(fg=blue if pinned else white)
 def collapse():
     global opened,pinned
-    if dialog: return
+    if dialog or not opened:return
     lookup.place_forget()
     pinned=opened=False
     root.focus_set()
     title.config(fg=white)
-    panel.pack_forget()
+    panel.place_forget()
     render()
 def leave():
     x,y=root.winfo_pointerxy()
@@ -442,6 +451,7 @@ def focus():
     if until:held=remaining();until=0
     else:until=time.time()+(held or duration);held=0
     tick(False)
+compact_key=None
 def tick(schedule=True):
     global until
     if until and time.time()>=until:
@@ -451,7 +461,15 @@ def tick(schedule=True):
     remaining=max(0,int(until-time.time()+0.99))
     clock.config(text='%02d:%02d'%divmod(remaining,60) if until else time.strftime('%H:%M')+battery())
     timer.config(text='Stop focus' if until else 'Focus 25m')
-    if not drag:paint()
+    if not drag and motion is None:
+        if opened and view=='Widgets':
+            update_timer()
+            for i,value in enumerate(stats()):canvas.itemconfigure('stat'+str(i),text=value)
+        elif opened and view in ('Music','Customise','Agents'):paint()
+        elif not opened:
+            global compact_key
+            key=((remaining or held) if until or held else 0,time.strftime('%H:%M'),song.get('title'),song.get('playing'))
+            if compact_key!=key:compact_key=key;paint()
     if schedule:
         root.after(1000,tick)
 import math,re,io,asyncio
@@ -460,7 +478,7 @@ from PIL import Image, ImageTk, ImageGrab
 from tkinterdnd2 import DND_FILES
 bar.pack_forget()
 canvas=tk.Canvas(root,bg='black',highlightthickness=0,width=300,height=42)
-canvas.pack(fill='both',expand=True)
+canvas.place(relx=0.5,y=0,anchor='n')
 view='Widgets'
 order=prefs.get('cards',['Tasks','Notepad','Timer','Events'])
 palette={'Tasks':'#296de8','Timer':'#7441d5','Notepad':'#da5d16','Events':'#e03d77'}
@@ -500,10 +518,10 @@ def show(v):
     global view,opened
     view=v
     opened=True
-    panel.pack_forget()
+    panel.place_forget()
     lookup.place_forget()
     root.focus_set()
-    if v=='Tasks':panel.pack(fill='x',padx=16,pady=8)
+    if v=='Tasks':panel.place(relx=0.5,y=38,anchor='n',width=700)
     render()
 def settime(sec):
     global duration,until,held
@@ -532,46 +550,139 @@ def switchmode(m):
 def remaining():
     return max(0,math.ceil(until-time.time())) if until else held or duration
 def fmt(n):return '%02d:%02d'%divmod(int(n),60)
-def widgets():
-    label(20,51,datetime.date.today().strftime('%A, %d %B %Y'),21,font='Georgia')
+from PIL import ImageDraw,ImageFilter,ImageOps
+from functools import lru_cache
+colors={
+ 'Tasks':('#154bcb','#1c5fe0','#276ee9','#4786ee'),
+ 'Timer':('#5731bc','#693dd3','#784bdd','#8962e2'),
+ 'Notepad':('#cc510c','#db6016','#e66c1e','#ed8747'),
+ 'Events':('#c12762','#d33570','#e3407b','#ea6095')}
+widths={'Tasks':218,'Timer':158,'Notepad':150,'Events':164}
+def layout():
+    x=17
+    for k in order:
+        yield k,x,widths[k]
+        x+=widths[k]+8
+@lru_cache(maxsize=4)
+def surface(k):
+    w=widths[k];h=228
+    a,b,c,_=colors[k]
+    im=Image.new('RGB',(w,h),a)
+    d=ImageDraw.Draw(im)
+    for y,tint in [(36,b),(96,c),(218,'#2ab455'),(222,'#8bd82c'),(225,'#ddf146')]:
+        for x in range(0,w,3):
+            dy=round(math.sin(x/(17 if y<200 else 10)+y)*4)
+            d.rectangle((x,y+dy,x+2,h),fill=tint)
+    if k in ('Timer','Tasks'):
+        for x,y in [(w-24,24),(w//2,125),(w-41,193)]:
+            d.line((x,y,x+10,y),fill='#ffffff',width=1)
+            d.line((x+3,y-1,x+6,y-1),fill='#d1e1ff')
+    mask=Image.new('L',(w*3,h*3))
+    ImageDraw.Draw(mask).rounded_rectangle((0,0,w*3-1,h*3-1),radius=57,fill=255)
+    im.putalpha(mask.resize((w,h),Image.Resampling.LANCZOS))
+    return ImageTk.PhotoImage(im)
+digits=['0e11131519110e','040c040404040e','0e11010204081f','1e01010e01011e','02060a121f0202','1f10101e01011e','0e10101e11110e','1f010204080808','0e11110e11110e','0e11110f01010e']
+@lru_cache(maxsize=32)
+def dotted(s):
+    im=Image.new('RGBA',(124*3,36*3))
+    d=ImageDraw.Draw(im)
+    for i,ch in enumerate(s):
+        for j,value in enumerate(bytes.fromhex(digits[int(ch)]) if ch!=':' else [0,0,4,0,4,0,0]):
+            for k in range(5):
+                x=(i*26+k*5)*3;y=j*15+2
+                d.ellipse((x,y,x+10,y+10),fill='white' if value&(16>>k) else '#ffffff20')
+    return ImageTk.PhotoImage(im.resize((124,36),Image.Resampling.LANCZOS))
+def togglebar(x,y,w,items,current,fn,tint):
+    box(x,y,w,27,tint,11)
+    unit=(w-4)/len(items)
+    for i,s in enumerate(items):
+        left=x+2+i*unit
+        if current==i:box(left,y+2,unit,23,'white',9)
+        label(left+unit/2,y+13,s,11,'#111111' if i==current else 'white',anchor='center',bold=True)
+        hit(left,y,unit,27,lambda i=i:fn(i))
+def event():
+    name=ask('Add event','Event title')
+    if name and name.strip():
+        t=dict(id=str(uuid.uuid4()),title=name.strip(),createdAt=relay.now(),changedAt=relay.now(),done=False,project=state['project'],addedBy='Desktop',recurrence='none',dueAt=0)
+        value=ask('Add event','Date and time',datetime.datetime.fromtimestamp(time.time()+3600).strftime('%Y-%m-%d %H:%M'))
+        if value:
+            try:stamp=int(datetime.datetime.strptime(value,'%Y-%m-%d %H:%M').timestamp()*1000)
+            except (ValueError,OverflowError,OSError):return messagebox.showerror('Event','Use YYYY-MM-DD HH:MM')
+            commit(dict(t,dueAt=stamp,reminders=[stamp],allDay=False))
+def stats():
     import psutil
-    label(714,51,'CPU %d%%     RAM %d%%'%(psutil.cpu_percent(),psutil.virtual_memory().percent),12,grey,anchor='e')
-    for i,k in enumerate(order):
-        x=14+i*179
-        box(x,73,171,215,palette[k],20)
-        box(x+68,78,35,3,'#ded9ef')
+    return ('CPU  %d%%'%psutil.cpu_percent(),'RAM  %d%%'%psutil.virtual_memory().percent)
+def widgets():
+    now=datetime.date.today()
+    suffix='th' if 11<=now.day<=13 else {1:'st',2:'nd',3:'rd'}.get(now.day%10,'th')
+    label(20,42,now.strftime('%A, ')+str(now.day)+suffix+now.strftime(' %B %Y'),19,font='Georgia')
+    for i,s in enumerate(stats()):
+        box(568+i*80,31,75,22,'#181818')
+        canvas.itemconfig(label(606+i*80,42,s,11,anchor='center',bold=True),tags='stat'+str(i))
+    for k,x,w in layout():
+        before=canvas.find_all()[-1]
+        canvas.create_image(x,62,image=surface(k),anchor='nw')
+        tint=colors[k][-1]
+        box(x+w/2-12,67,24,4,tint)
         if k=='Timer':
-            for j,m in enumerate(('Focus','Timer','Alarm')):
-                chip(x+7+j*53,91,51,m,lambda m=m:switchmode(m),mode==m)
-            n=remaining()
-            canvas.create_arc(x+38,121,x+132,215,start=90,extent=-359.9*n/duration,style='arc',outline='#eddcff',width=3)
-            label(x+85,167,fmt(n),24,font='Consolas',anchor='center')
-            chip(x+14,222,100,'Pause' if until else 'Resume' if held else 'Start',focus,True)
-            chip(x+119,222,37,'↻',lambda:settime(duration))
-            for j,v in enumerate((5,25,45,0)):
-                label(x+12+j*37,266,str(v)+'m' if v else 'Edit',12)
-                hit(x+7+j*37,251,36,30,lambda v=v:settime(v*60) if v else customtime())
-            continue
-        label(x+12,103,"Today's tasks" if k=='Tasks' else k,18,font='Georgia')
-        if k=='Tasks':
-            for j,b in enumerate([False,True]):chip(x+10+j*72,123,71,'Done' if b else 'To do',lambda b=b:pick(b),finished==b)
-            todo=[t for t in lines() if bool(t.get('done'))==finished]
-            if not todo:label(x+12,174,'All caught up.',13)
-            for j,t in enumerate(todo[:4]):
-                label(x+10,167+j*23,('✓ ' if finished else '○ ')+short(t['title'],18),13)
-                hit(x+6,156+j*23,158,22,lambda t=t:toggle(t))
-            label(x+11,269,'+  Add or edit tasks',13)
-            hit(x,250,167,34,capture)
-        elif k=='Notepad':
-            canvas.create_text(x+12,128,width=146,text=short(prefs.get('note','') or 'Click to write…',110),fill='white',font=('Segoe UI',-14),anchor='nw')
-            hit(x,95,170,190,notes)
+            names=['Focus','Timer','Alarm']
+            togglebar(x+11,80,w-22,names,names.index(mode),lambda i:switchmode(names[i]),tint)
+            canvas.create_image(x+w/2,137,image=dotted(fmt(remaining())),tags='digits')
+            canvas.itemconfig(label(x+w/2,165,'Running' if until else 'Paused' if held else 'Ready',11,anchor='center'),tags='phase')
+            box(x+18,182,w-36,3,tint)
+            canvas.create_rectangle(x+18,182,x+18,185,fill='white',outline='',tags='elapsed')
+            box(x+11,194,97,32,'white',16)
+            canvas.itemconfig(label(x+60,210,'Start',13,'#2571d8',anchor='center',bold=True),tags='start')
+            hit(x+11,194,97,32,focus)
+            box(x+113,194,32,32,tint,16)
+            label(x+129,210,'↻',19,anchor='center')
+            hit(x+113,194,32,32,lambda:settime(duration))
+            for j,v in enumerate([15,25,45,0]):
+                left=x+11+j*30
+                width=28 if v else 45
+                active=duration==v*60
+                box(left,234,width,15,'white' if active else tint)
+                label(left+width/2,241,str(v)+'m' if v else 'Custom',9,'#3678d8' if active else 'white',anchor='center')
+                hit(left,229,width,26,lambda v=v:settime(v*60) if v else customtime())
         else:
-            upcoming=[t for t in lines() if t.get('dueAt') and not t.get('done')]
-            if not upcoming:label(x+12,144,'No deadlines.',13)
-            for j,t in enumerate(upcoming[:3]):
-                label(x+12,139+j*46,due(t),12)
-                label(x+12,157+j*46,short(t['title'],19),13,bold=True)
-                hit(x,128+j*46,170,44,lambda t=t:schedule(t))
+            label(x+13,89,"Today's tasks" if k=='Tasks' else k,17,font='Georgia')
+            if k=='Tasks':
+                togglebar(x+13,108,147,['To do','Completed'],int(finished),lambda i:pick(bool(i)),'#437aeb')
+                data=[t for t in lines() if bool(t.get('done'))==finished]
+                if not data:label(x+14,153,"You're all caught up.",12)
+                for j,t in enumerate(data[:4]):
+                    label(x+14,153+j*22,('✓ ' if finished else '○ ')+short(t['title'],24),13)
+                    hit(x+10,143+j*22,w-20,21,lambda t=t:toggle(t))
+            elif k=='Notepad':
+                label(x+13,108,now.strftime('%d %b %Y'),11)
+                note=prefs.get('note','')
+                canvas.create_text(x+13,123,width=w-26,text=short(note,80),fill='white',font=('Segoe UI',-13),anchor='nw')
+                label(x+12,269,str(len(note.split()))+' words',11)
+                hit(x,80,w,200,notes)
+            else:
+                label(x+13,110,now.strftime('Today  ·  %a %d %b'),11)
+                data=[t for t in lines() if t.get('dueAt') and not t.get('done')]
+                if not data:label(x+13,135,'No events today.',12)
+                for j,t in enumerate(data[:3]):
+                    label(x+12,135+j*37,due(t),11)
+                    label(x+12,150+j*37,short(t['title'],17),12,bold=True)
+                    hit(x,122+j*37,w,37,lambda t=t:schedule(t))
+            if k in ('Tasks','Events'):
+                box(x+12,250,w-24,27,tint,12)
+                label(x+19,263,'＋  Add a task…' if k=='Tasks' else '＋  Add an event…',12)
+                label(x+w-26,263,'◷',15,anchor='center')
+                hit(x+12,247,w-24,32,capture if k=='Tasks' else event)
+        for obj in reversed(canvas.find_all()):
+            if obj==before:break
+            canvas.addtag_withtag('card'+k,obj)
+    update_timer()
+def update_timer():
+    n=remaining()
+    x=next(x for k,x,w in layout() if k=='Timer')
+    canvas.itemconfig('digits',image=dotted(fmt(n)))
+    canvas.itemconfig('phase',text='Running' if until else 'Paused' if held else 'Ready')
+    canvas.itemconfig('start',text='Pause' if until else 'Resume' if held else 'Start')
+    canvas.coords('elapsed',x+18,182,x+18+122*(1-n/duration),185)
 def pick(b):
     global finished
     finished=b
@@ -680,7 +791,12 @@ def importlyrics():
         if path:lyrics[:]=[(int(m)*60+float(s),line) for m,s,line in re.findall(r'\[(\d+):([\d.]+)\](.*)',Path(path).read_text(encoding='utf-8-sig',errors='replace'))]
     finally:dialog=False
 def music():
-    box(12,38,445,148,'#151821',20)
+    if art:
+        wash=ImageOps.fit(art.convert('RGB'),(724,154)).filter(ImageFilter.GaussianBlur(36))
+        wash=Image.blend(Image.new('RGB',wash.size,'black'),wash,.36)
+        pictures.append(ImageTk.PhotoImage(wash))
+        canvas.create_image(7,33,anchor='nw',image=pictures[-1])
+    canvas.create_line(461,42,461,180,fill='#343439')
     if art:
         pictures.append(ImageTk.PhotoImage(art));canvas.create_image(57,82,image=pictures[-1])
     else:label(54,80,'♫',35,blue,anchor='center')
@@ -800,8 +916,11 @@ def paint():
         label(249,19,'Ⅱ' if song.get('playing') else time.strftime('%H:%M'),13,blue,anchor='e')
         hit(0,0,265,38,expand)
         return
+    box(13,2,151,24,'#151515')
     for i,(icon,v) in enumerate(zip(['⌂','▤','▦','⊞','✓'],['Music','Tray','Widgets','Tools','Tasks'])):
-        chip(13+i*35,4,32,icon,lambda v=v:show(v),view==v)
+        if view==v:box(15+i*30,3,27,22,'#39393b')
+        label(28+i*30,14,icon,16,'white' if view==v else '#97979b',anchor='center',bold=True)
+        hit(13+i*30,0,30,27,lambda v=v:show(v))
     if view!='Tray':label(655,17,battery(),12,anchor='e')
     label(702,17,'⚙',18,anchor='center')
     hit(680,0,50,34,popup)
@@ -812,7 +931,7 @@ def paint():
     elif view=='Agents':agents()
 def draw():
     height={'Widgets':303,'Tray':260,'Music':199,'Customise':243,'Tools':276,'Agents':220,'Tasks':35}[view] if opened else 38
-    canvas.config(height=height)
+    canvas.config(width=738 if opened else 266,height=height)
     paint()
     root.update_idletasks()
     resize(738 if opened else 266,height+(panel.winfo_reqheight()+16 if opened and view=='Tasks' else 0))
@@ -823,8 +942,10 @@ def up(e):
     global drag
     if not drag:return
     x,y=drag;drag=None
-    if view=='Widgets' and opened and 73<=y<=96 and 14<=x<730 and 14<=e.x<730 and abs(e.x-x)>35:
-        order.insert((e.x-14)//179,order.pop((x-14)//179))
+    if view=='Widgets' and opened and 62<=y<=81 and abs(e.x-x)>5:
+        nearest=lambda p:min(range(4),key=lambda i:abs(p-centres[i]))
+        centres=[l+w/2 for _,l,w in layout()]
+        order.insert(nearest(e.x),order.pop(nearest(x)))
         prefs['cards']=order;saveprefs();paint();return
     for a,b,c,d,fn in reversed(targets):
         if a<=x<c and b<=y<d:fn();break
@@ -839,6 +960,15 @@ def remove(e):
         i=offset+(e.x-16)//178
         if 0<=i<len(items):history.remove(items[i]);paint()
     else:popup()
+def slide(e):
+    if drag and opened and view=='Widgets' and 62<=drag[1]<=81:
+        for k,x,w in layout():
+            if x<=drag[0]<=x+w:
+                tag='card'+k
+                canvas.tag_raise(tag)
+                canvas.move(tag,x+e.x-drag[0]-canvas.bbox(tag)[0],0)
+                break
+canvas.bind('<B1-Motion>',slide)
 canvas.bind('<ButtonPress-1>',down)
 canvas.bind('<ButtonRelease-1>',up)
 canvas.bind('<MouseWheel>',wheel)
@@ -846,10 +976,32 @@ canvas.bind('<Button-3>',remove)
 root.drop_target_register(DND_FILES)
 root.dnd_bind('<<Drop>>',lambda e:drop(root.tk.splitlist(e.data)))
 
-root.bind('<Enter>',lambda e:expand() if enabled('hover') else None)
+leave_id=None
+blocked=False
+def entering(e):
+    global leave_id
+    if leave_id is not None:root.after_cancel(leave_id);leave_id=None
+    if not smoke and not blocked and enabled('hover') and not dialog:expand()
+def leaving(e):
+    if smoke:return
+    global leave_id
+    if leave_id is not None:root.after_cancel(leave_id)
+    def check():
+        global leave_id,blocked
+        leave_id=None
+        x,y=root.winfo_pointerxy()
+        if not root.winfo_containing(x,y):
+            blocked=False
+            leave()
+    leave_id=root.after(145,check)
+def escape(e):
+    global blocked
+    blocked=True
+    collapse()
+root.bind('<Enter>',entering)
 logo.bind('<Button-1>',lambda e:capture())
-root.bind('<Leave>',lambda e:root.after(250,leave))
-root.bind('<Escape>',lambda e:collapse())
+root.bind('<Leave>',leaving)
+root.bind('<Escape>',escape)
 tick()
 render()
 root.deiconify()
@@ -880,7 +1032,24 @@ def smoke_test():
     assert until>time.time()
     focus()
     collapse()
-    root.after(3000,measure)
+    def stress(i):
+        if i<16:
+            if i%2:collapse()
+            else:show('Widgets')
+            root.after(47,stress,i+1)
+        else:root.after(350,verify)
+    def verify():
+        assert motion is None and lastsize==(266,38) and not opened
+        show('Widgets')
+        root.after(550,shot)
+    def shot():
+        assert motion is None and lastsize==(738,303)
+        x,y=root.winfo_rootx(),root.winfo_rooty()
+        try:ImageGrab.grab((x,y,x+738,y+303)).save('widgets.png')
+        except Exception:pass
+        collapse()
+        root.after(3000,measure)
+    stress(0)
 
 def measure():
     import win32process, win32api
