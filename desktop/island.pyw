@@ -19,11 +19,12 @@ if smoke:
     isolated=tempfile.TemporaryDirectory(dir=folder)
     folder=Path(isolated.name)
 file=folder/'state.dat'
-root=tk.Tk()
+from tkinterdnd2 import TkinterDnD
+root=TkinterDnD.Tk()
 root.withdraw()
 root.overrideredirect(True)
 root.attributes('-topmost',True)
-bg='#15161a'
+bg='#000000'
 white='#f8f8f9'
 blue='#95baff'
 grey='#aaaeb8'
@@ -57,12 +58,12 @@ def tasks():
 def lines():
     return sorted(tasks().values(),key=lambda t:(bool(t.get('done')),t.get('dueAt') or 10**16,-t.get('createdAt',0)))
 def size(w,h):
-    root.geometry('%dx%d+%d+6'%(w,h,(root.winfo_screenwidth()-w)//2))
+    root.geometry('%dx%d+%d+0'%(w,h,(root.winfo_screenwidth()-w)//2))
     if WIN:
         root.update_idletasks()
         api=ctypes.windll.user32
         hwnd=api.GetParent(root.winfo_id()) or root.winfo_id()
-        region=ctypes.windll.gdi32.CreateRoundRectRgn(0,0,w+1,h+1,30,30)
+        region=ctypes.windll.gdi32.CreateRoundRectRgn(0,0,w+1,h+1,40,40)
         if not api.SetWindowRgn(hwnd,region,True):
             ctypes.windll.gdi32.DeleteObject(region)
 def button(parent,title,fn,color=white):
@@ -140,12 +141,15 @@ def settings():
     if dialog:return
     w=window('SayDo · Settings')
     tk.Label(w,text='Desktop',bg=bg,fg=white,font=('Segoe UI',16,'bold')).pack(anchor='w',padx=20,pady=14)
-    for k,label in [('hover','Expand on hover'),('motion','Animate the notch'),('alerts','Task and focus notifications'),('battery','Battery percentage'),('keys','Ctrl+Alt+Space to capture a task')]:
-        flag=tk.BooleanVar(w,value=enabled(k))
+    for level in ['Best','Balanced','Light','Still']:
+        button(w,level,lambda level=level:(prefs.update(level=level),saveprefs(),close(w)),blue if prefs.get('level','Balanced')==level else white).pack()
+    for k,label in [('clipboard','Keep clipboard history in memory'),('hover','Expand on hover'),('motion','Animate the notch'),('alerts','Task and focus notifications'),('battery','Battery percentage'),('keys','Ctrl+Alt+Space to capture a task')]:
+        flag=tk.BooleanVar(w,value=prefs.get(k,k!="clipboard"))
         def toggle_pref(key=k,v=flag):
             prefs[key]=v.get()
+            if key=='clipboard' and not v.get():history.clear()
             saveprefs()
-            if key=='keys':register()
+            if key=='keys' and not smoke:register()
             tick(False)
         box=tk.Checkbutton(w,text=label,variable=flag,command=toggle_pref,bg=bg,fg=white,selectcolor='#343942',activebackground=bg,activeforeground=blue)
         box.var=flag
@@ -158,7 +162,7 @@ def capture():
     root.deiconify()
     page=0
     finished=False
-    expand()
+    show('Tasks')
     root.lift()
     entry.focus_force()
 def register():
@@ -239,12 +243,14 @@ def resize(w,h):
     motion+=1
     token=motion
     x,y=root.winfo_width(),root.winfo_height()
-    if smoke or not enabled('motion') or y<10 or abs(h-y)<20:return size(w,h)
+    level=prefs.get('level','Balanced')
+    steps={'Best':22,'Balanced':15,'Light':7,'Still':1}[level]
+    if smoke or level=='Still' or not enabled('motion') or y<10 or abs(h-y)<20:return size(w,h)
     def frame(i):
         if token!=motion:return
-        f=(1-i/10)**3
+        f=(1-i/steps)**3*(1-1.65*i/steps)
         size(round(w+(x-w)*f),round(h+(y-h)*f))
-        if i<10:root.after(16,frame,i+1)
+        if i<steps:root.after(12 if level=="Best" else 16,frame,i+1)
     frame(1)
 
 def short(s,n):
@@ -269,17 +275,9 @@ def render():
         tk.Label(rows,bg=bg,fg=grey,text='No completed tasks' if finished else 'Type below and press Enter to add a task').pack(pady=12)
     foot.config(text=status+('   ·   '+str(len(state['pending']))+' pending' if state['pending'] else '')+'   ·   '+('Refresh' if 'topic' in state else 'Pair phone'))
     root.update_idletasks()
-    h=bar.winfo_reqheight()+8
-    if opened:
-        resize(max(410,panel.winfo_reqwidth()+30),h+panel.winfo_reqheight()+14)
-    else:
-        resize(max(320,bar.winfo_reqwidth()+22),max(40,h))
+    draw()
 def expand(*args):
-    global opened
-    if not opened:
-        opened=True
-        panel.pack(fill='both',expand=True,padx=13)
-        render()
+    if not opened:show(view)
 def pin():
     global pinned
     pinned=not pinned
@@ -288,6 +286,7 @@ def pin():
 def collapse():
     global opened,pinned
     if dialog: return
+    lookup.place_forget()
     pinned=opened=False
     root.focus_set()
     title.config(fg=white)
@@ -295,7 +294,7 @@ def collapse():
     render()
 def leave():
     x,y=root.winfo_pointerxy()
-    if not (dialog or pinned or entry.get() or root.focus_get()==entry or root.winfo_containing(x,y)):
+    if not (dialog or pinned or drag or root.focus_get()==lookup or entry.get() or root.focus_get()==entry or root.winfo_containing(x,y)):
         collapse()
 def change(d=0):
     global finished,page
@@ -413,6 +412,7 @@ def resolve():
     render()
 def popup():
     m=tk.Menu(root,tearoff=False)
+    m.add_command(label='Tasks',command=capture)
     m.add_command(label='Quick note',command=notes)
     m.add_command(label='Settings',command=settings)
     m.add_command(label='Unpin' if pinned else 'Pin open',command=pin)
@@ -424,8 +424,9 @@ def popup():
     m.add_command(label='Quit',command=root.destroy)
     m.tk_popup(*root.winfo_pointerxy())
 def focus():
-    global until
-    until=0 if until else time.time()+1500
+    global until,held
+    if until:held=remaining();until=0
+    else:until=time.time()+(held or duration);held=0
     tick(False)
 def tick(schedule=True):
     global until
@@ -436,7 +437,347 @@ def tick(schedule=True):
     remaining=max(0,int(until-time.time()+0.99))
     clock.config(text='%02d:%02d'%divmod(remaining,60) if until else time.strftime('%H:%M')+battery())
     timer.config(text='Stop focus' if until else 'Focus 25m')
-    if schedule:root.after(1000,tick)
+    if schedule:
+        if not drag:paint()
+        root.after(1000,tick)
+import math,re,io,asyncio
+from tkinter import filedialog
+from PIL import Image, ImageTk, ImageGrab
+from tkinterdnd2 import DND_FILES
+bar.pack_forget()
+canvas=tk.Canvas(root,bg='black',highlightthickness=0,width=300,height=42)
+canvas.pack(fill='both',expand=True)
+view='Widgets'
+order=prefs.get('cards',['Tasks','Notepad','Timer','Events'])
+palette={'Tasks':'#296de8','Timer':'#7441d5','Notepad':'#da5d16','Events':'#e03d77'}
+history=[]
+category='All'
+offset=0
+search=tk.StringVar()
+lookup=tk.Entry(root,textvariable=search,bg='#202024',fg='white',insertbackground='white',relief='flat')
+search.trace_add('write',lambda *_:filter_by(category))
+started=None
+held=0
+duration=1500
+mode='Focus'
+song={}
+art=None
+lyrics=[]
+drag=None
+targets=[]
+pictures=[]
+def label(x,y,s,n=10,c='white',font='Segoe UI',anchor='w',bold=False):
+    return canvas.create_text(x,y,text=s,font=(font,-n,'bold' if bold else 'normal'),fill=c,anchor=anchor)
+def hit(x,y,w,h,fn):
+    targets.append((x,y,x+w,y+h,fn))
+def box(x,y,w,h,color,r=12):
+    r=min(r,h/2,w/2)
+    canvas.create_polygon(x+r,y,x+w-r,y,x+w,y,x+w,y+r,x+w,y+h-r,x+w,y+h,x+w-r,y+h,x+r,y+h,x,y+h,x,y+h-r,x,y+r,x,y,fill=color,smooth=True,splinesteps=20)
+def chip(x,y,w,s,fn,selected=False):
+    box(x,y,w,25,'#fafafa' if selected else '#ffffff' if False else '#24242a',13)
+    label(x+w/2,y+12,s,12,'black' if selected else 'white',anchor='center')
+    hit(x,y,w,25,fn)
+def ask(title_,prompt,value=''):
+    global dialog
+    dialog=True
+    try:return simpledialog.askstring(title_,prompt,initialvalue=value,parent=root)
+    finally:dialog=False
+def show(v):
+    global view,opened
+    view=v
+    opened=True
+    panel.pack_forget()
+    lookup.place_forget()
+    root.focus_set()
+    if v=='Tasks':panel.pack(fill='x',padx=16,pady=8)
+    render()
+def settime(sec):
+    global duration,until,held
+    duration=max(1,min(sec,86400))
+    until=held=0
+    render()
+def customtime():
+    s=ask('Timer','Minutes or mm:ss' if mode!='Alarm' else 'Alarm time HH:MM')
+    if not s:return
+    try:
+        if mode=='Alarm':
+            now=datetime.datetime.now()
+            alarm=now.replace(hour=int(s.split(':')[0]),minute=int(s.split(':')[1]),second=0)
+            settime(int((alarm-now).total_seconds())%86400)
+            focus()
+        else:
+            a,b=(s+':0').split(':')[:2]
+            settime(int(a)*60+int(b))
+    except (ValueError,IndexError):messagebox.showerror('Time','Check the time format.')
+def switchmode(m):
+    global mode
+    if until or held:return
+    mode=m
+    settime(1500 if m=='Focus' else 300)
+    if m=='Alarm':customtime()
+def remaining():
+    return max(0,math.ceil(until-time.time())) if until else held or duration
+def fmt(n):return '%02d:%02d'%divmod(int(n),60)
+def widgets():
+    label(20,51,datetime.date.today().strftime('%A, %d %B %Y'),21,font='Georgia')
+    import psutil
+    label(714,51,'CPU %d%%     RAM %d%%'%(psutil.cpu_percent(),psutil.virtual_memory().percent),12,grey,anchor='e')
+    for i,k in enumerate(order):
+        x=14+i*179
+        box(x,73,171,215,palette[k],20)
+        box(x+68,78,35,3,'#ded9ef')
+        if k=='Timer':
+            for j,m in enumerate(('Focus','Timer','Alarm')):
+                chip(x+7+j*53,91,51,m,lambda m=m:switchmode(m),mode==m)
+            n=remaining()
+            canvas.create_arc(x+38,121,x+132,215,start=90,extent=-359.9*n/duration,style='arc',outline='#eddcff',width=3)
+            label(x+85,167,fmt(n),24,font='Consolas',anchor='center')
+            chip(x+14,222,100,'Pause' if until else 'Resume' if held else 'Start',focus,True)
+            chip(x+119,222,37,'↻',lambda:settime(duration))
+            for j,v in enumerate((5,25,45,0)):
+                label(x+12+j*37,266,str(v)+'m' if v else 'Edit',12)
+                hit(x+7+j*37,251,36,30,lambda v=v:settime(v*60) if v else customtime())
+            continue
+        label(x+12,103,"Today's tasks" if k=='Tasks' else k,18,font='Georgia')
+        if k=='Tasks':
+            for j,b in enumerate([False,True]):chip(x+10+j*72,123,71,'Done' if b else 'To do',lambda b=b:pick(b),finished==b)
+            todo=[t for t in lines() if bool(t.get('done'))==finished]
+            if not todo:label(x+12,174,'All caught up.',13)
+            for j,t in enumerate(todo[:4]):
+                label(x+10,167+j*23,('✓ ' if finished else '○ ')+short(t['title'],18),13)
+                hit(x+6,156+j*23,158,22,lambda t=t:toggle(t))
+            label(x+11,269,'+  Add or edit tasks',13)
+            hit(x,250,167,34,capture)
+        elif k=='Notepad':
+            canvas.create_text(x+12,128,width=146,text=short(prefs.get('note','') or 'Click to write…',110),fill='white',font=('Segoe UI',-14),anchor='nw')
+            hit(x,95,170,190,notes)
+        else:
+            upcoming=[t for t in lines() if t.get('dueAt') and not t.get('done')]
+            if not upcoming:label(x+12,144,'No deadlines.',13)
+            for j,t in enumerate(upcoming[:3]):
+                label(x+12,139+j*46,due(t),12)
+                label(x+12,157+j*46,short(t['title'],19),13,bold=True)
+                hit(x,128+j*46,170,44,lambda t=t:schedule(t))
+def pick(b):
+    global finished
+    finished=b
+    paint()
+def keep(kind,value):
+    item=(kind,value)
+    if item in history:history.remove(item)
+    history.insert(0,item)
+    del history[30:]
+    if opened and view=='Tray':paint()
+def clipboard():
+    global sequence
+    seq=ctypes.windll.user32.GetClipboardSequenceNumber()
+    if prefs.get('clipboard') and seq!=sequence:
+        sequence=seq
+        try:
+            s=root.clipboard_get()
+            if s and len(s)<50000 and 'SAYDO1:' not in s:
+                keep('Links' if s.startswith('http') else 'Colors' if re.fullmatch('#[0-9a-fA-F]{6}',s) else 'Code' if '\n' in s else 'Text',s)
+        except tk.TclError:
+            try:
+                obj=ImageGrab.grabclipboard()
+                if isinstance(obj,list):drop(obj)
+                elif isinstance(obj,Image.Image) and obj.width*obj.height<2000000:keep('Images',obj)
+            except Exception:pass
+    root.after(800,clipboard)
+def drop(paths):
+    for p in paths:
+        if os.path.exists(p):keep('Files',p)
+    if paths:show('Tray')
+def choosefiles():
+    global dialog
+    dialog=True
+    try:drop(filedialog.askopenfilenames(parent=root))
+    finally:dialog=False
+def copyitem(item):
+    k,v=item
+    if k=='Images':
+        import win32clipboard as cb
+        buf=io.BytesIO()
+        v.convert('RGB').save(buf,'BMP')
+        cb.OpenClipboard()
+        try:cb.EmptyClipboard();cb.SetClipboardData(8,buf.getvalue()[14:])
+        finally:cb.CloseClipboard()
+    else:root.clipboard_clear();root.clipboard_append(v)
+def filter_by(k):
+    global category,offset
+    category=k
+    offset=0
+    paint()
+def trayview():
+    lookup.place(x=225,y=6,width=248,height=22)
+    chip(510,4,84,'+ Files',choosefiles)
+    chip(600,4,70,'Clear',lambda:(history.clear(),paint()))
+    for i,k in enumerate(['All','Text','Links','Code','Colors','Files','Images']):
+        chip(17+i*91,42,87,k,lambda k=k:filter_by(k),category==k)
+    items=[i for i in history if category in ('All',i[0]) and search.get().lower() in str(i[1]).lower()]
+    for i,item in enumerate(items[offset:offset+4]):
+        k,v=item;x=16+i*178
+        box(x,82,168,141,'#1a1a20')
+        if k=='Images':
+            im=v.copy();im.thumbnail((140,95));pictures.append(ImageTk.PhotoImage(im))
+            canvas.create_image(x+84,140,image=pictures[-1])
+        elif k=='Colors':box(x+14,94,140,82,v)
+        else:canvas.create_text(x+12,97,text=short(Path(v).name if k=='Files' else v,65),width=142,anchor='nw',fill='white',font=('Segoe UI',-13))
+        label(x+12,204,k+'   ·   Copy'+(' path' if k=='Files' else ''),12,blue)
+        hit(x,82,168,141,lambda item=item:copyitem(item))
+    if not items:label(370,146,'Drop files here or enable clipboard history in Settings',15,grey,anchor='center')
+    label(20,243,'Scroll for more   ·   Right-click to remove   ·   Session only',12,grey)
+def media(v):
+    ctypes.windll.user32.keybd_event(v,0,0,0)
+    ctypes.windll.user32.keybd_event(v,0,2,0)
+def listen():
+    global song,art
+    async def worker():
+        global song,art
+        from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
+        from winrt.windows.storage.streams import DataReader
+        manager=await Manager.request_async()
+        while True:
+            try:
+                s=manager.get_current_session()
+                if not s:song={};art=None
+                else:
+                    p=await s.try_get_media_properties_async()
+                    tl=s.get_timeline_properties()
+                    if song.get('title')!=p.title:
+                        art=None
+                        if p.thumbnail:
+                            stream=await p.thumbnail.open_read_async()
+                            reader=DataReader(stream)
+                            n=await reader.load_async(min(stream.size,3000000))
+                            buf=bytearray(n);reader.read_bytes(buf)
+                            im=Image.open(io.BytesIO(buf));im.thumbnail((68,68));art=im
+                    song=dict(title=p.title,artist=p.artist,pos=tl.position.total_seconds(),end=tl.end_time.total_seconds(),playing=int(s.get_playback_info().playback_status)==4)
+            except Exception:pass
+            await asyncio.sleep(2)
+    try:asyncio.run(worker())
+    except Exception:pass
+def importlyrics():
+    global lyrics,dialog
+    dialog=True
+    try:
+        path=filedialog.askopenfilename(filetypes=[('Timed lyrics','*.lrc')])
+        if path:lyrics[:]=[(int(m)*60+float(s),line) for m,s,line in re.findall(r'\[(\d+):([\d.]+)\](.*)',Path(path).read_text(encoding='utf-8-sig',errors='replace'))]
+    finally:dialog=False
+def music():
+    box(12,38,445,148,'#151821',20)
+    if art:
+        pictures.append(ImageTk.PhotoImage(art));canvas.create_image(57,82,image=pictures[-1])
+    else:label(54,80,'♫',35,blue,anchor='center')
+    label(104,68,short(song.get('title') or 'No media playing',31),21,font='Georgia')
+    label(104,95,short(song.get('artist','Spotify or browser media'),40),14,grey)
+    pos=song.get('pos',0);end=song.get('end',0)
+    label(24,130,fmt(pos),11);label(406,130,fmt(end),11)
+    box(67,128,325,4,'#42434c')
+    if pos and end:box(67,128,min(325,325*pos/end),4,blue)
+    for i,(s,v) in enumerate([('◀◀',177),('Ⅱ' if song.get('playing') else '▶',179),('▶▶',176)]):
+        label(175+i*60,161,s,18,anchor='center')
+        hit(147+i*60,142,56,40,lambda v=v:media(v))
+    widget=prefs.get('widget','Lyrics')
+    if widget=='Lyrics':
+        active=[l for t,l in lyrics if t<=pos]
+        canvas.create_text(480,89,text=active[-1] if active else 'Load timed lyrics (.lrc)',width=230,anchor='w',fill='white',font=('Segoe UI',-15))
+        hit(470,38,250,96,importlyrics)
+    else:
+        import psutil
+        value={'Clock':time.strftime('%H:%M:%S'),'Calendar':time.strftime('%a, %d %b'),'Focus':fmt(remaining()),'System':str(psutil.virtual_memory().percent)+'% RAM'}[widget]
+        label(490,91,value,26,font='Georgia')
+    chip(486,142,125,'Customise',lambda:show('Customise'))
+    if view=='Customise':
+        for i,v in enumerate(['Lyrics','Clock','Calendar','Focus','System']):
+            chip(18+i*123,203,114,v,lambda v=v:(prefs.update(widget=v),saveprefs(),show('Music')),widget==v)
+def translate():
+    s=ask('Translate','Text to open in Google Translate in your browser')
+    if s:
+        import webbrowser,urllib.parse
+        webbrowser.open('https://translate.google.com/?sl=auto&tl=en&text='+urllib.parse.quote(s))
+def agents():
+    path=folder/'agent.json'
+    try:
+        obj=json.loads(path.read_text(encoding='utf8'))
+        label(40,94,short(str(obj['name']),30),20)
+        label(40,140,short(str(obj['status']),70),15,blue)
+    except Exception:
+        label(30,92,'Waiting for local agent status',19)
+        label(30,132,str(path),12,grey)
+    chip(520,165,170,'Copy setup prompt',lambda:copyitem(('Text','Write your progress as JSON with name and status fields to '+str(path))))
+def toolscreen():
+    for i,(name,sub,glyph,sky,fn) in enumerate([
+        ('Audio','Per-app volume','▂▅▇▃▆','#5296ef',lambda:os.startfile('ms-settings:apps-volume')),
+        ('Camera','Photo and video','◉','#9053ec',lambda:os.startfile('microsoft.windows.camera:')),
+        ('Agents','Live status','▣','#f5b33a',lambda:show('Agents')),
+        ('Notifications','System history','♟','#fa657a',lambda:combo(78))]):
+        x=14+i*179
+        box(x,44,170,184,'#17171a',18)
+        box(x,44,170,120,sky,17)
+        for y,c in [(130,'#6fd650'),(140,'#b7ed35'),(150,'#d5f54a')]:
+            canvas.create_rectangle(x,y,x+170,y+11,fill=c,outline='')
+        label(x+85,104,glyph,42,anchor='center')
+        label(x+12,185,name,18,font='Georgia')
+        label(x+12,209,sub,12,grey)
+        hit(x,44,170,184,fn)
+    chip(18,238,150,'Translate ↗',translate)
+    chip(178,238,150,'Settings',settings)
+def combo(key):
+    for v,flag in [(91,0),(key,0),(key,2),(91,2)]:ctypes.windll.user32.keybd_event(v,0,flag,0)
+def paint():
+    targets.clear();pictures.clear();canvas.delete('all')
+    if not opened:
+        label(18,19,fmt(remaining()) if until or held else short(song.get('title') or next((t['title'] for t in lines() if not t.get('done')),'SayDo'),25),14)
+        label(249,19,'Ⅱ' if song.get('playing') else time.strftime('%H:%M'),13,blue,anchor='e')
+        hit(0,0,265,38,expand)
+        return
+    for i,(icon,v) in enumerate(zip(['⌂','▤','▦','⊞','✓'],['Music','Tray','Widgets','Tools','Tasks'])):
+        chip(13+i*35,4,32,icon,lambda v=v:show(v),view==v)
+    if view!='Tray':label(655,17,battery(),12,anchor='e')
+    label(702,17,'⚙',18,anchor='center')
+    hit(680,0,50,34,popup)
+    if view=='Widgets':widgets()
+    elif view=='Tray':trayview()
+    elif view in ('Music','Customise'):music()
+    elif view=='Tools':toolscreen()
+    elif view=='Agents':agents()
+def draw():
+    height={'Widgets':303,'Tray':260,'Music':199,'Customise':243,'Tools':276,'Agents':220,'Tasks':35}[view] if opened else 38
+    canvas.config(height=height)
+    paint()
+    root.update_idletasks()
+    resize(738 if opened else 266,height+(panel.winfo_reqheight()+16 if opened and view=='Tasks' else 0))
+def down(e):
+    global drag
+    drag=(e.x,e.y)
+def up(e):
+    global drag
+    if not drag:return
+    x,y=drag;drag=None
+    if view=='Widgets' and opened and 73<=y<=96 and 14<=x<730 and 14<=e.x<730 and abs(e.x-x)>35:
+        order.insert((e.x-14)//179,order.pop((x-14)//179))
+        prefs['cards']=order;saveprefs();paint();return
+    for a,b,c,d,fn in reversed(targets):
+        if a<=x<c and b<=y<d:fn();break
+def wheel(e):
+    global offset
+    if view=='Tray':
+        offset=max(0,min(max(0,len(history)-1),offset+(-1 if e.delta>0 else 1)))
+        paint()
+def remove(e):
+    if view=='Tray' and 82<e.y<223:
+        items=[i for i in history if category in ('All',i[0]) and search.get().lower() in str(i[1]).lower()]
+        i=offset+(e.x-16)//178
+        if 0<=i<len(items):history.remove(items[i]);paint()
+    else:popup()
+canvas.bind('<ButtonPress-1>',down)
+canvas.bind('<ButtonRelease-1>',up)
+canvas.bind('<MouseWheel>',wheel)
+canvas.bind('<Button-3>',remove)
+root.drop_target_register(DND_FILES)
+root.dnd_bind('<<Drop>>',lambda e:drop(root.tk.splitlist(e.data)))
+
 root.bind('<Enter>',lambda e:expand() if enabled('hover') else None)
 logo.bind('<Button-1>',lambda e:capture())
 root.bind('<Leave>',lambda e:root.after(250,leave))
@@ -451,7 +792,7 @@ def smoke_test():
     close(root.grab_current())
     notes()
     close(root.grab_current())
-    expand()
+    for name in ['Widgets','Tools','Agents','Music','Customise','Tray','Tasks']:show(name)
     entry.insert(0,'Sample task')
     add()
     assert len(lines())==1
@@ -477,6 +818,9 @@ else:
     root.after(600,periodic)
     if WIN:
         import ctypes.wintypes
+        sequence=ctypes.windll.user32.GetClipboardSequenceNumber()
+        clipboard()
+        threading.Thread(target=listen,daemon=True).start()
         register()
         threading.Thread(target=keys,daemon=True).start()
         start_tray()

@@ -19,9 +19,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: 'python -m pip install --only-binary=:all: cryptography pywin32 pillow pystray pyinstaller'
+      - run: 'python -m pip install --only-binary=:all: cryptography pywin32 pillow pystray psutil tkinterdnd2 winrt-Windows.Media.Control winrt-Windows.Storage.Streams winrt-Windows.Foundation winrt-Windows.Media winrt-Windows.Foundation.Collections pyinstaller'
       - run: python -m unittest -v
-      - run: python -m PyInstaller --clean --noconfirm --windowed --hidden-import pystray._win32 --onefile --name SayDoDesktop island.pyw
+      - run: python -m PyInstaller --clean --noconfirm --windowed --collect-all tkinterdnd2 --collect-all winrt --hidden-import pystray._win32 --onefile --name SayDoDesktop island.pyw
       - name: Test the packaged app with disposable data
         run: |
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'saydo-test'
