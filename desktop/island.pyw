@@ -29,6 +29,9 @@ if smoke:
     root.report_callback_exception=report
     sys.excepthook=report
 root.withdraw()
+wide=min(738,root.winfo_screenwidth()-16)
+scale=wide/738
+root.maxsize(max(738,root.winfo_screenwidth()),max(640,root.winfo_screenheight()))
 root.overrideredirect(True)
 root.attributes('-topmost',True)
 bg='#000000'
@@ -528,7 +531,7 @@ def show(v):
     panel.place_forget()
     lookup.place_forget()
     root.focus_set()
-    if v=='Tasks':panel.place(relx=0.5,y=38,anchor='n',width=700)
+    if v=='Tasks':panel.place(relx=0.5,y=38,anchor='n',width=wide-28)
     render()
 def settime(sec):
     global duration,until,held
@@ -587,7 +590,7 @@ def surface(k):
     mask=Image.new('L',(w*3,h*3))
     ImageDraw.Draw(mask).rounded_rectangle((0,0,w*3-1,h*3-1),radius=57,fill=255)
     im.putalpha(mask.resize((w,h),Image.Resampling.LANCZOS))
-    return ImageTk.PhotoImage(im)
+    return ImageTk.PhotoImage(im.resize((round(w*scale),round(h*scale)),Image.Resampling.LANCZOS))
 digits=['0e11131519110e','040c040404040e','0e11010204081f','1e01010e01011e','02060a121f0202','1f10101e01011e','0e10101e11110e','1f010204080808','0e11110e11110e','0e11110f01010e']
 @lru_cache(maxsize=32)
 def dotted(s):
@@ -598,7 +601,7 @@ def dotted(s):
             for k in range(5):
                 x=(i*26+k*5)*3;y=j*15+2
                 d.ellipse((x,y,x+10,y+10),fill='white' if value&(16>>k) else '#ffffff20')
-    return ImageTk.PhotoImage(im.resize((124,36),Image.Resampling.LANCZOS))
+    return ImageTk.PhotoImage(im.resize((round(124*scale),round(36*scale)),Image.Resampling.LANCZOS))
 def togglebar(x,y,w,items,current,fn,tint):
     box(x,y,w,27,tint,11)
     unit=(w-4)/len(items)
@@ -689,7 +692,7 @@ def update_timer():
     canvas.itemconfig('digits',image=dotted(fmt(n)))
     canvas.itemconfig('phase',text='Running' if until else 'Paused' if held else 'Ready')
     canvas.itemconfig('start',text='Pause' if until else 'Resume' if held else 'Start')
-    canvas.coords('elapsed',x+18,182,x+18+122*(1-n/duration),185)
+    canvas.coords('elapsed',*[v*(scale if scale<1 and not painting else 1) for v in (x+18,182,x+18+122*(1-n/duration),185)])
 def pick(b):
     global finished
     finished=b
@@ -741,7 +744,7 @@ def filter_by(k):
     offset=0
     paint()
 def trayview():
-    lookup.place(x=225,y=6,width=248,height=22)
+    lookup.place(x=round(225*scale),y=4,width=round(248*scale),height=round(22*scale))
     chip(510,4,84,'+ Files',choosefiles)
     chip(600,4,70,'Clear',lambda:(history.clear(),paint()))
     for i,k in enumerate(['All','Text','Links','Code','Colors','Files','Images']):
@@ -913,7 +916,21 @@ def toolscreen():
     chip(178,238,150,'Settings',settings)
 def combo(key):
     for v,flag in [(91,0),(key,0),(key,2),(91,2)]:ctypes.windll.user32.keybd_event(v,0,flag,0)
+painting=False
 def paint():
+    global painting
+    painting=True
+    paint_content()
+    painting=False
+    if opened and scale<1:
+        canvas.scale('all',0,0,scale,scale)
+        for obj in canvas.find_all():
+            if canvas.type(obj)=='text':
+                font=root.tk.splitlist(canvas.itemcget(obj,'font'))
+                canvas.itemconfigure(obj,font=(font[0],round(int(font[1])*scale),*font[2:]))
+                width=float(canvas.itemcget(obj,'width'))
+                if width:canvas.itemconfigure(obj,width=round(width*scale))
+def paint_content():
     targets.clear();pictures.clear();canvas.delete('all')
     if not opened:
         if until or held:
@@ -938,14 +955,19 @@ def paint():
     elif view=='Agents':agents()
 def draw():
     height={'Widgets':303,'Tray':260,'Music':199,'Customise':243,'Tools':276,'Agents':220,'Tasks':35}[view] if opened else 38
-    canvas.config(width=738 if opened else 266,height=height)
+    if opened:height=round(height*scale)
+    canvas.config(width=wide if opened else 266,height=height)
     paint()
     root.update_idletasks()
-    resize(738 if opened else 266,height+(panel.winfo_reqheight()+16 if opened and view=='Tasks' else 0))
+    resize(wide if opened else 266,height+(panel.winfo_reqheight()+16 if opened and view=='Tasks' else 0))
+def logical(e):
+    if opened:e.x,e.y=round(e.x/scale),round(e.y/scale)
 def down(e):
+    logical(e)
     global drag
     drag=(e.x,e.y)
 def up(e):
+    logical(e)
     global drag
     if not drag:return
     x,y=drag;drag=None
@@ -962,18 +984,20 @@ def wheel(e):
         offset=max(0,min(max(0,len(history)-1),offset+(-1 if e.delta>0 else 1)))
         paint()
 def remove(e):
+    logical(e)
     if view=='Tray' and 82<e.y<223:
         items=[i for i in history if category in ('All',i[0]) and search.get().lower() in str(i[1]).lower()]
         i=offset+(e.x-16)//178
         if 0<=i<len(items):history.remove(items[i]);paint()
     else:popup()
 def slide(e):
+    logical(e)
     if drag and opened and view=='Widgets' and 62<=drag[1]<=81:
         for k,x,w in layout():
             if x<=drag[0]<=x+w:
                 tag='card'+k
                 canvas.tag_raise(tag)
-                canvas.move(tag,x+e.x-drag[0]-canvas.bbox(tag)[0],0)
+                canvas.move(tag,(x+e.x-drag[0])*scale-canvas.bbox(tag)[0],0)
                 break
 canvas.bind('<B1-Motion>',slide)
 canvas.bind('<ButtonPress-1>',down)
@@ -1046,13 +1070,15 @@ def smoke_test():
             root.after(47,stress,i+1)
         else:root.after(350,verify)
     def verify():
+        settime(1500)
         assert motion is None and lastsize==(266,38) and not opened
         show('Widgets')
         root.after(550,shot)
     def shot():
-        assert motion is None and lastsize==(738,303)
+        assert motion is None and lastsize==(wide,round(303*scale))
         x,y=root.winfo_rootx(),root.winfo_rooty()
-        try:ImageGrab.grab((x,y,x+738,y+303)).save('widgets.png')
+        assert root.winfo_width()==wide and root.winfo_height()==round(303*scale)
+        try:ImageGrab.grab((x,y,x+wide,y+round(303*scale))).save('widgets.png')
         except Exception:pass
         collapse()
         root.after(3000,measure)
