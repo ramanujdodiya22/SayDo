@@ -144,3 +144,13 @@ header nav button{padding:4px 6px;height:25px}
 .settings-footer button{background:#fff;color:#333;padding:7px 18px;font-size:12px}
 .settings-footer button.settings-save{background:#2d7de7;color:#fff}
 @media(max-width:650px){.settings-scene{height:430px}.settings-sidebar{width:130px}.settings-sidebar button{padding:7px 2px;font-size:11px;gap:4px}.settings-paper{padding:12px;margin:0 8px}.settings-sky{height:53px}.settings-sky h1{font-size:22px}.setting-line b{font-size:12px}}
+
+/* Idle notch */
+.island.compact{width:100px;height:30px;border-radius:0 0 13px 13px;overflow:visible;background:#020203;box-shadow:0 7px 16px #0004}
+.island.compact:before,.island.compact:after{content:'';position:absolute;top:0;width:13px;height:13px;pointer-events:none}
+.island.compact:before{left:-13px;background:radial-gradient(circle at 0 100%,transparent 12px,#020203 13px)}
+.island.compact:after{right:-13px;background:radial-gradient(circle at 100% 100%,transparent 12px,#020203 13px)}
+.compact .mini{height:100%;padding:0;justify-content:center;gap:0}
+.compact .mini time{font:600 13px 'Segoe UI',sans-serif;white-space:nowrap;color:#fff}
+.island.compact.live{width:236px;height:35px}
+.compact.live .mini{padding:0 13px;gap:10px}
