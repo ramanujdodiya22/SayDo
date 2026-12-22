@@ -91,11 +91,28 @@ fn main(){
  });
  let center=m.size().width as i32/2;
  std::thread::spawn(move||unsafe{
- let mut last=true;
- loop{let mut pt:POINT=std::mem::zeroed();GetCursorPos(&mut pt);
- let inside=(pt.x-center).abs()<(WIDTH.load(Ordering::Relaxed) as f64*dpi/2.) as i32 && pt.y>=0 && pt.y<(HEIGHT.load(Ordering::Relaxed) as f64*dpi) as i32;
- if last!=inside{let _=w.set_ignore_cursor_events(!inside);let _=w.emit("inside",inside);last=inside}
- std::thread::sleep(Duration::from_millis(if inside{16}else{36}));}
+ let mut active=true;
+ let mut left_at:Option<std::time::Instant>=None;
+ const LEAVE_GRACE:Duration=Duration::from_millis(250);
+ loop{
+   let mut pt:POINT=std::mem::zeroed();
+   if GetCursorPos(&mut pt)!=0{
+     let half=(WIDTH.load(Ordering::Relaxed).max(1) as f64*dpi/2.).ceil() as i32;
+     let bottom=(HEIGHT.load(Ordering::Relaxed).max(1) as f64*dpi).ceil() as i32;
+     let inside=pt.x>=center-half && pt.x<center+half && pt.y>=0 && pt.y<bottom;
+     if inside{
+       left_at=None;
+       if !active{let _=w.set_ignore_cursor_events(false);let _=w.emit("inside",true);active=true}
+     }else if active{
+       let since=left_at.get_or_insert_with(std::time::Instant::now);
+       if since.elapsed()>=LEAVE_GRACE{
+         let _=w.set_ignore_cursor_events(true);let _=w.emit("inside",false);
+         active=false;left_at=None;
+       }
+     }
+   }
+   std::thread::sleep(Duration::from_millis(if active{16}else{36}));
+ }
  });
  Ok(())
  }).run(tauri::generate_context!()).expect("SayDo");
