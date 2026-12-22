@@ -75,7 +75,7 @@ function App(){
    poll();check()
    return ()=>{disposed=true;[a,b,c,d].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
  },[])
- effect(()=>{if(native){const updateBounds=()=>invoke('bounds',{w:opened?Math.min(854,innerWidth):236,h:opened?box.current?.offsetHeight||350:36});const o=new ResizeObserver(updateBounds);o.observe(box.current!);updateBounds();return()=>o.disconnect()}},[opened,view])
+ effect(()=>{if(native){const updateBounds=()=>{const r=box.current?.getBoundingClientRect();invoke('bounds',{w:opened?Math.ceil(r?.width||236):236,h:opened?Math.ceil(r?.height||350):36})};const o=new ResizeObserver(updateBounds);o.observe(box.current!);updateBounds();return()=>o.disconnect()}},[opened,view])
  effect(()=>{prefs.timer=timing;save('desktop',prefs)},[timing])
  const seen=useRef(new Set())
  effect(()=>{
