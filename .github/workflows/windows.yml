@@ -21,7 +21,7 @@ jobs:
           cache-on-failure: true
       - run: |
           pip install pillow
-          mkdir src-tauri/icons
+          New-Item -ItemType Directory -Force -Path src-tauri/icons | Out-Null
           python -c "from PIL import Image,ImageDraw;i=Image.new('RGBA',(256,256));d=ImageDraw.Draw(i);d.rounded_rectangle((0,0,255,255),60,'#2565ed');d.line([(58,125),(106,173),(198,81)],'white',22);i.save('src-tauri/icons/icon.ico')"
           npm install
           npm run build
