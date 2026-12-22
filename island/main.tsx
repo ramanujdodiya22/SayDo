@@ -48,7 +48,7 @@ function App(){
    form(t||{id:crypto.randomUUID(),title:'',done:false,project:db.project||'',createdAt:Date.now(),recurrence:'none',dueAt:event?Math.ceil((Date.now()+60000)/3600000)*3600000:0});go('Edit task')
  }
  const append=(kind,value)=>collect(a=>[{kind,value},...a.filter(x=>x.value!==value)].slice(0,40))
- live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false)open(true)},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')editor();else go('Settings')},append}
+ live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false)open(true)},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
  effect(()=>{
    let exit:any,disposed=false,un:any[]=[]
    const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},180)}
@@ -121,8 +121,9 @@ function App(){
   }
  }
  return <motion.div ref={box} layout className={'island '+(opened?'expanded':'compact')} transition={still?{duration:0}:{type:'spring',stiffness:480,damping:39,mass:.85}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>!opened&&open(true)}>
+ {opened&&<header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>go('Settings')}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>}
  <AnimatePresence initial={false} mode="popLayout"><motion.div key={opened?view:'collapsed'} initial={{opacity:0,y:-6}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:still?0:level==='Light'?.09:.16}}>
- {opened?<><header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>go('Settings')}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>{page()}</>:<div className="mini">{running?<Timer/>:<PanelsTopLeft/>}<b>{message|| (running?fmt(remain):song.title||tasks[0]?.title||'SayDo')}</b><small>{hhmm(now)}</small></div>}
+ {opened?<>{page()}</>:<div className="mini">{running?<Timer/>:<PanelsTopLeft/>}<b>{message|| (running?fmt(remain):song.title||tasks[0]?.title||'SayDo')}</b><small>{hhmm(now)}</small></div>}
  </motion.div></AnimatePresence></motion.div>
 }
 async function boot(){

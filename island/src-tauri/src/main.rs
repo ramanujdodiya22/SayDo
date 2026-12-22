@@ -86,7 +86,7 @@ fn main(){
  std::thread::spawn(move||unsafe{
  for (i,key) in [32,78,84].iter().enumerate(){RegisterHotKey(null_mut(),i as i32+1,0x4003,*key);}
  let mut msg:MSG=std::mem::zeroed();
- while GetMessageW(&mut msg,null_mut(),0,0)>0{if msg.message==WM_HOTKEY{let _=hot.emit("shortcut",match msg.wParam{1=>"show",2=>"next",_=>"timer"});}}
+ while GetMessageW(&mut msg,null_mut(),0,0)>0{if msg.message==WM_HOTKEY{let _=hot.emit("shortcut",match msg.wParam{1=>"add",2=>"next",_=>"timer"});}}
  });
  let center=m.size().width as i32/2;
  std::thread::spawn(move||unsafe{
