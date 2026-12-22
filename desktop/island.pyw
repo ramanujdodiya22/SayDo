@@ -21,6 +21,13 @@ if smoke:
 file=folder/'state.dat'
 from tkinterdnd2 import TkinterDnD
 root=TkinterDnD.Tk()
+if smoke:
+    def report(*args):
+        import traceback
+        (folder.parent.parent/'failure.txt').write_text(''.join(traceback.format_exception(*args)),encoding='utf8')
+        os._exit(1)
+    root.report_callback_exception=report
+    sys.excepthook=report
 root.withdraw()
 root.overrideredirect(True)
 root.attributes('-topmost',True)
@@ -572,7 +579,7 @@ def surface(k):
     for y,tint in [(36,b),(96,c),(218,'#2ab455'),(222,'#8bd82c'),(225,'#ddf146')]:
         for x in range(0,w,3):
             dy=round(math.sin(x/(17 if y<200 else 10)+y)*4)
-            d.rectangle((x,y+dy,x+2,h),fill=tint)
+            d.rectangle((x,min(h,y+dy),x+2,h),fill=tint)
     if k in ('Timer','Tasks'):
         for x,y in [(w-24,24),(w//2,125),(w-41,193)]:
             d.line((x,y,x+10,y),fill='#ffffff',width=1)

@@ -28,6 +28,7 @@ jobs:
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'saydo-test'
           $p = Start-Process .\dist\SayDoDesktop.exe -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(60000)) { $p.Kill($true); throw 'App timed out' }
+          if (Test-Path "$env:LOCALAPPDATA\SayDoDesktop\failure.txt") { Get-Content "$env:LOCALAPPDATA\SayDoDesktop\failure.txt" }
           if ($p.ExitCode -ne 0 -or !(Test-Path "$env:LOCALAPPDATA\SayDoDesktop\passed")) { throw 'App test failed' }
           Get-Content "$env:LOCALAPPDATA\SayDoDesktop\passed" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
           Get-FileHash .\dist\SayDoDesktop.exe
