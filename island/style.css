@@ -40,3 +40,69 @@ header nav button{padding:4px 6px;height:25px}
 .pixel .pixel-scene{width:100%;height:100%;display:block}
 .extra-tool{margin:5px 4px}
 @media(max-width:850px){.expanded{padding:0 12px 12px}.card{height:270px;padding:16px 10px}.cards{gap:7px}.card h2{font-size:18px}.card .tabs button{font-size:11px;padding:5px 4px}.Timer .tabs button{font-size:10px;padding:4px 2px}.Timer .dots{margin:12px auto 4px}.stat-pills span{padding:5px;font-size:10px}.pixel{height:110px}}
+
+/* Home: artwork, playback controls, lyrics pane align with music.mp4. */
+.view-Home.expanded{width:min(940px,98vw);padding:0 20px 12px}
+.view-Home header{height:37px}
+.music{height:181px;padding:3px 2px 13px;gap:0;min-width:0}
+.music::before{border-radius:12px}
+.music .media-left{width:64%;padding:0 18px 0 0;max-height:none}
+.music .media-right{width:36%;flex:1;border-left:1px solid #ffffff15;min-width:0;padding:6px 18px 0;display:flex;flex-direction:column;align-items:stretch;justify-content:center;position:relative}
+.song{height:88px;align-items:center;gap:14px}
+.song .cover,.customise-home .cover{width:78px;height:78px;border-radius:14px;box-shadow:0 2px 10px #0003}
+.song-details{min-width:0;flex:1}
+.song-details h1{font-family:Georgia,'Times New Roman',serif;font-size:25px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-details p{font-size:17px;color:#c0c2ca;margin:4px 0}
+.equalizer{display:flex;gap:3px;align-items:center;height:25px}
+.equalizer i{width:3px;border-radius:2px;background:#4b9dff;height:12px;animation:eq 1.2s ease-in-out infinite alternate}
+.equalizer i:nth-child(2){height:22px;animation-delay:-.2s}.equalizer i:nth-child(3){height:17px;animation-delay:-.4s}.equalizer i:nth-child(4){height:11px;animation-delay:-.1s}.equalizer i:nth-child(5){height:7px;animation-delay:-.5s}
+@keyframes eq{to{height:4px}}
+.media-left .seek{gap:8px;margin:9px 0 3px}
+.media-left .seek small{margin:0;color:#aeb3bd}
+.media-left .seek .progress{height:5px;margin:0;border-radius:6px;background:#ffffff35}
+.media-left .seek .progress i{background:linear-gradient(90deg,#4098eb,#62c4f8)}
+.media-controls{display:flex;justify-content:space-between;align-items:center}
+.media-controls>div{display:flex;gap:25px;align-items:center}
+.media-controls button{padding:5px 8px}
+.media-controls svg{width:20px;height:20px;fill:white;stroke-width:2}
+.media-controls>div button:nth-child(2) svg{width:24px;height:24px}
+.media-right .lyric-lines{text-align:left;font-size:15px;line-height:1.35}
+.media-right .lyric-lines b{font-weight:500;display:block}
+.media-right .lyric-lines p{margin:7px 0;color:#a2a3ad;font-size:14px}
+.media-actions{position:absolute;right:0;top:0;display:flex;gap:3px}
+.media-actions button{padding:4px;background:#1c1e2255}
+.media-actions svg{width:15px;height:15px}
+.view-Customise.expanded{width:min(940px,98vw)}
+.customise-home .customise-music{height:148px;display:flex;align-items:flex-start;gap:18px;padding:8px 14px;background:linear-gradient(115deg,#121018,#030304)}
+.customise-music h2{font:24px Georgia;margin-top:5px}
+.customise-music small{color:#a6a6ae}
+.widget-choice{display:flex;gap:8px;align-items:center;border-top:1px solid #ffffff20;padding:12px 4px 4px}
+.widget-choice>div{margin-right:auto;min-width:110px}
+.widget-choice h2{font:20px Georgia}
+.widget-choice button{display:flex;flex-direction:column;align-items:center;justify-content:center;background:#1b1c21;border-radius:11px;min-width:53px;height:58px;padding:7px}
+.widget-choice button.selected{box-shadow:0 0 0 1px #5da1ff;background:#2a2c31}
+.widget-choice button small{font-size:10px}
+.widget-choice button.done-choice{height:32px;background:#347ee7;font-size:12px;margin-left:8px}
+.view-Tray.expanded{width:min(1120px,98vw);padding:0 16px 17px}
+.tray-page{min-height:240px}
+.tray-head{display:flex;gap:6px;align-items:center;position:absolute;top:4px;left:30%;right:8%;z-index:4}
+.tray-search{flex:1;display:flex;align-items:center;gap:9px;border-radius:25px;background:#17181e;padding:4px 16px;height:34px}
+.tray-search input{background:transparent;flex:1;padding:0;border-radius:0;width:100%;font-size:14px}
+.tray-head>button{height:31px;padding:4px 8px}
+.tray-filters{display:flex;gap:8px;overflow-x:auto;white-space:nowrap;margin:4px 0 12px;padding:0 2px 2px}
+.tray-filters button{background:#1c1c23;border-radius:20px;padding:6px 12px;color:#b0b2bc;font-size:12px;flex-shrink:0}
+.tray-filters button.selected{background:#277cf0;color:white}
+.tray-filters button span{opacity:.7}
+.tray-board{background:#2d9cf3;position:relative;border-radius:17px;border:2px dashed #ffffff8a;margin:0;padding:10px 14px 15px;min-height:220px;display:flex;align-items:flex-start;gap:13px;overflow-x:auto;isolation:isolate}
+.tray-board:before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(180deg,transparent 0 34%,#59b7f9 35% 59%,#84d1fc 60% 87%,#16aa4a 88% 90%,#9fe72e 91%);clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}
+.tray-board:after{content:"";position:absolute;z-index:-1;inset:auto 0 0;height:15px;background:repeating-linear-gradient(90deg,#b1eb28 0 32px,#91e52e 32px 66px,#2bb55e 66px 83px);clip-path:polygon(0 25%,10% 25%,10% 0,20% 0,20% 40%,32% 40%,32% 7%,45% 7%,45% 50%,56% 50%,56% 20%,74% 20%,74% 5%,92% 5%,92% 40%,100% 40%,100% 100%,0 100%)}
+.clip-tile{position:relative;width:205px;min-width:205px;height:194px;border-radius:16px;background:linear-gradient(130deg,#101012,#050506);box-shadow:0 6px 15px #0004;overflow:hidden}
+.clip-preview{display:flex;flex-direction:column;width:100%;height:100%;align-items:flex-start;justify-content:space-between;text-align:left;padding:15px;color:white}
+.clip-preview span{font-size:15px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.clip-preview small{color:#d1d2d9}
+.clip-actions{position:absolute;top:2px;right:2px;display:flex}
+.clip-actions button{padding:3px;font-size:16px;color:#fff}
+.tray-empty{margin:auto;text-align:center;color:#fff;display:flex;flex-direction:column;align-items:center;gap:7px}
+.tray-empty h2{font:20px Georgia}
+.tray-empty small{font-size:13px}
+@media(max-width:760px){.music .media-right{padding:5px}.song-details h1{font-size:17px}.song .cover{width:55px;height:55px}.music{height:150px}.tray-search input{width:100%}.widget-choice{overflow:auto}.tray-head{left:32%}}
