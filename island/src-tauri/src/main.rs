@@ -44,6 +44,7 @@ async fn http(url:String,body:Option<String>)->Result<String,String>{
 fn system(op:String,value:Option<String>)->Result<String,String>{
  match op.as_str(){
  "agent"=>return Ok(fs::read_to_string(folder().join("agent.json")).unwrap_or_default()),
+ "stats"=>unsafe{use windows_sys::Win32::System::SystemInformation::*;let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;let _=GlobalMemoryStatusEx(&mut m);return Ok(json!({"cpu":"--","ram":m.dwMemoryLoad}).to_string())},
  "read"|"copy"=>{let mut c=arboard::Clipboard::new().map_err(|e|e.to_string())?;if op=="read"{return Ok(c.get_text().unwrap_or_default())}c.set_text(value.unwrap_or_default()).map_err(|e|e.to_string())?},
  "camera"|"audio"=>{use std::os::windows::process::CommandExt;std::process::Command::new("explorer.exe").arg(if op=="camera"{"microsoft.windows.camera:"}else{"ms-settings:apps-volume"}).creation_flags(0x08000000).spawn().map_err(|e|e.to_string())?;},
  "play"|"prev"|"next"|"notifications"=>unsafe{let k=match op.as_str(){"play"=>179,"prev"=>177,"next"=>176,_=>78};if k==78{keybd_event(91,0,0,0)}keybd_event(k,0,0,0);keybd_event(k,0,2,0);if k==78{keybd_event(91,0,2,0)}},
@@ -77,8 +78,8 @@ fn main(){
  tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready]).setup(|app|{
  let w=app.get_webview_window("main").unwrap();
  let m=w.primary_monitor()?.unwrap();let dpi=m.scale_factor();
- let width=(860f64.min(m.size().width as f64/dpi)).floor();
- w.set_size(tauri::LogicalSize::new(width,420.))?;
+ let width=(1130f64.min(m.size().width as f64/dpi)).floor();
+ w.set_size(tauri::LogicalSize::new(width,520.))?;
  w.set_position(tauri::PhysicalPosition::new((m.size().width as i32-(width*dpi) as i32)/2,0))?;
  let tray=tauri::menu::MenuBuilder::new(app).text("show","Open SayDo").text("settings","Settings").text("quit","Quit").build()?;
  tauri::tray::TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone()).menu(&tray).on_menu_event(|app,e|{if e.id.as_ref()=="quit"{app.exit(0)}else if let Some(win)=app.get_webview_window("main"){let _=win.set_focus();let _=win.emit("shortcut",e.id.as_ref());}}).build(app)?;
