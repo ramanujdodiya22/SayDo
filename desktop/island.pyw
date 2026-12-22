@@ -73,6 +73,7 @@ def size(w,h):
     lastsize=(w,h)
     root.geometry('%dx%d+%d+0'%(w,h,(root.winfo_screenwidth()-w)//2))
     if WIN:
+        root.update_idletasks()
         api=ctypes.windll.user32
         hwnd=api.GetParent(root.winfo_id()) or root.winfo_id()
         gdi=ctypes.windll.gdi32
@@ -1078,8 +1079,21 @@ def smoke_test():
         assert motion is None and lastsize==(wide,round(303*scale))
         x,y=root.winfo_rootx(),root.winfo_rooty()
         assert root.winfo_width()==wide and root.winfo_height()==round(303*scale)
-        try:ImageGrab.grab((x,y,x+wide,y+round(303*scale))).save('widgets.png')
-        except Exception:pass
+        import win32gui,win32ui
+        hwnd=win32gui.GetParent(root.winfo_id()) or root.winfo_id()
+        dc=win32gui.GetWindowDC(hwnd)
+        source=win32ui.CreateDCFromHandle(dc)
+        dest=source.CreateCompatibleDC()
+        bitmap=win32ui.CreateBitmap()
+        bitmap.CreateCompatibleBitmap(source,*lastsize)
+        dest.SelectObject(bitmap)
+        ctypes.windll.user32.PrintWindow(hwnd,dest.GetSafeHdc(),2)
+        Image.frombuffer('RGB',lastsize,bitmap.GetBitmapBits(True),'raw','BGRX',0,1).save('widgets.png')
+        dest.DeleteDC()
+        source.DeleteDC()
+        win32gui.ReleaseDC(hwnd,dc)
+        win32gui.DeleteObject(bitmap.GetHandle())
+        ImageGrab.grab((x,y,x+wide,y+round(303*scale))).save('screen.png')
         collapse()
         root.after(3000,measure)
     stress(0)
