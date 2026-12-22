@@ -30,7 +30,7 @@ jobs:
         if: always()
         with:
           name: preview
-          path: island/SayDo.png
+          path: island/SayDo*.png
       - run: cargo build --manifest-path src-tauri/Cargo.toml --release --message-format short
       - run: |
           $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'island-test'

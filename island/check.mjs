@@ -3,7 +3,7 @@ import {preview} from 'vite'
 const server=await preview({preview:{port:4173}})
 const browser=await chromium.launch({channel:'msedge'})
 try{
- const page=await browser.newPage({viewport:{width:900,height:440}})
+ const page=await browser.newPage({viewport:{width:1280,height:600}})
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
  page.on('console',m=>{if(m.type()==='error')console.log(m.text())})
@@ -11,6 +11,12 @@ try{
  await page.waitForSelector('.cards',{timeout:8000})
  await page.waitForTimeout(400)
  await page.locator('.island').screenshot({path:'SayDo.png'})
+ for(const [pageName,file] of [['Home','Music'],['Tray','Clipboard'],['Tools','Tools'],['Settings','Settings']]){
+  await page.locator('header').getByLabel(pageName,{exact:true}).click()
+  await page.waitForTimeout(350)
+  await page.locator('.island').screenshot({path:'SayDo-'+file+'.png'})
+ }
+ await page.locator('header').getByLabel('Widgets',{exact:true}).click()
  await page.getByText('Add a task…').click()
  await page.locator('[name=title]').fill('Check proposal')
  await page.getByText('Save',{exact:true}).click()
