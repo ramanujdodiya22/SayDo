@@ -1,4 +1,4 @@
-import React,{useState as state,useEffect as effect,useRef} from 'react'
+import React,{useState as state,useEffect as effect,useLayoutEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {motion,AnimatePresence,Reorder} from 'motion/react'
 import {listen} from '@tauri-apps/api/event'
@@ -52,7 +52,7 @@ function App(){
  live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false)open(true)},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
  effect(()=>{
    let exit:any,disposed=false,un:any[]=[]
-   const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},180)}
+   const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},0)}
    const key=e=>{if(e.key==='Escape'){(document.activeElement as any)?.blur();pin(false);open(false)}}
    window.addEventListener('keydown',key)
    if(native){
@@ -75,7 +75,7 @@ function App(){
    poll();check()
    return ()=>{disposed=true;[a,b,c,d].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
  },[])
- effect(()=>{if(native){const updateBounds=()=>{const r=box.current?.getBoundingClientRect();invoke('bounds',{w:opened?Math.ceil(r?.width||236):236,h:opened?Math.ceil(r?.height||350):36})};const o=new ResizeObserver(updateBounds);o.observe(box.current!);updateBounds();return()=>o.disconnect()}},[opened,view])
+ useLayoutEffect(()=>{if(native&&box.current){const el=box.current;const updateBounds=()=>{invoke('bounds',{w:el.offsetWidth,h:el.offsetHeight}).catch(console.error)};const o=new ResizeObserver(updateBounds);o.observe(el);updateBounds();return()=>o.disconnect()}},[opened,view])
  effect(()=>{prefs.timer=timing;save('desktop',prefs)},[timing])
  const seen=useRef(new Set())
  effect(()=>{
