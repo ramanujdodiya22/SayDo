@@ -22,7 +22,7 @@ try{
  await page.getByText('Check proposal').waitFor()
  await page.getByText('Start',{exact:true}).click()
  await page.getByText('Pause',{exact:true}).click()
- for(const name of ['Home','Tray','Tools','Widgets','Settings','Widgets'])await page.getByLabel(name,{exact:true}).click()
+ for(const name of ['Home','Tray','Tools','Widgets','Settings','Widgets'])await page.locator('header').getByLabel(name,{exact:true}).click()
  for(let i=0;i<12;i++){await page.keyboard.press('Escape');await page.waitForTimeout(55);await page.locator('.island').evaluate(e=>e.click());await page.waitForTimeout(65)}
  await page.waitForTimeout(500)
  if(await page.locator('.card').count()!==4||errors.length)throw Error(errors.join(';')||'cards')
