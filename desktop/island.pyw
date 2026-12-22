@@ -141,9 +141,10 @@ def settings():
     if dialog:return
     w=window('SayDo · Settings')
     tk.Label(w,text='Desktop',bg=bg,fg=white,font=('Segoe UI',16,'bold')).pack(anchor='w',padx=20,pady=14)
+    button(w,'Keyboard shortcuts',lambda:shortcuts(w),blue).pack()
     for level in ['Best','Balanced','Light','Still']:
         button(w,level,lambda level=level:(prefs.update(level=level),saveprefs(),close(w)),blue if prefs.get('level','Balanced')==level else white).pack()
-    for k,label in [('clipboard','Keep clipboard history in memory'),('hover','Expand on hover'),('motion','Animate the notch'),('alerts','Task and focus notifications'),('battery','Battery percentage'),('keys','Ctrl+Alt+Space to capture a task')]:
+    for k,label in [('clipboard','Keep clipboard history in memory'),('hover','Expand on hover'),('motion','Animate the notch'),('alerts','Task and focus notifications'),('battery','Battery percentage'),('keys','Global keyboard shortcuts')]:
         flag=tk.BooleanVar(w,value=prefs.get(k,k!="clipboard"))
         def toggle_pref(key=k,v=flag):
             prefs[key]=v.get()
@@ -165,6 +166,14 @@ def capture():
     show('Tasks')
     root.lift()
     entry.focus_force()
+def shortcuts(w):
+    for action,default in [('Capture','SPACE'),('Next track','N'),('Timer','T')]:
+        key=simpledialog.askstring(action,'Ctrl + Alt + which letter? SPACE also works.',initialvalue=prefs.get(action,default),parent=w)
+        if key is None:break
+        key=key.upper().strip()
+        if key=='SPACE' or re.fullmatch('[A-Z]',key):prefs[action]=key
+    saveprefs()
+    register()
 def register():
     if WIN and not smoke and hotkey_thread:
         ctypes.windll.user32.PostThreadMessageW(hotkey_thread,0x8001,0,0)
@@ -177,11 +186,16 @@ def keys():
     hotkey_thread=ctypes.windll.kernel32.GetCurrentThreadId()
     register()
     while user.GetMessageW(ctypes.byref(msg),None,0,0)>0:
-        if msg.message==786:root.after(0,capture)
+        if msg.message==786:
+            fn={831:capture,832:lambda:media(176),833:focus}.get(msg.wParam)
+            if fn:root.after(0,fn)
         elif msg.message==0x8001:
-            user.UnregisterHotKey(None,831)
-            if enabled('keys') and not user.RegisterHotKey(None,831,0x4003,32):
-                root.after(0,lambda:messagebox.showinfo('SayDo','Ctrl+Alt+Space is in use. Click the notch to open it.'))
+            for i in range(831,834):user.UnregisterHotKey(None,i)
+            if enabled('keys'):
+                for i,(name,default) in enumerate([('Capture','SPACE'),('Next track','N'),('Timer','T')]):
+                    key=prefs.get(name,default)
+                    if not user.RegisterHotKey(None,831+i,0x4003,32 if key=='SPACE' else ord(key)):
+                        root.after(0,lambda k=key:messagebox.showinfo('SayDo','Shortcut in use: Ctrl+Alt+'+k))
 tray=None
 def alert(title_,body):
     if tray and enabled('alerts'):
@@ -437,8 +451,8 @@ def tick(schedule=True):
     remaining=max(0,int(until-time.time()+0.99))
     clock.config(text='%02d:%02d'%divmod(remaining,60) if until else time.strftime('%H:%M')+battery())
     timer.config(text='Stop focus' if until else 'Focus 25m')
+    if not drag:paint()
     if schedule:
-        if not drag:paint()
         root.after(1000,tick)
 import math,re,io,asyncio
 from tkinter import filedialog
@@ -640,12 +654,13 @@ def listen():
         while True:
             try:
                 s=manager.get_current_session()
-                if not s:song={};art=None
+                if not s:song={};art=None;lyrics.clear()
                 else:
                     p=await s.try_get_media_properties_async()
                     tl=s.get_timeline_properties()
                     if song.get('title')!=p.title:
                         art=None
+                        lyrics.clear()
                         if p.thumbnail:
                             stream=await p.thumbnail.open_read_async()
                             reader=DataReader(stream)
@@ -687,15 +702,52 @@ def music():
         import psutil
         value={'Clock':time.strftime('%H:%M:%S'),'Calendar':time.strftime('%a, %d %b'),'Focus':fmt(remaining()),'System':str(psutil.virtual_memory().percent)+'% RAM'}[widget]
         label(490,91,value,26,font='Georgia')
+    if widget=='Lyrics':chip(614,142,106,'Find lyrics',fetchlyrics)
     chip(486,142,125,'Customise',lambda:show('Customise'))
     if view=='Customise':
         for i,v in enumerate(['Lyrics','Clock','Calendar','Focus','System']):
             chip(18+i*123,203,114,v,lambda v=v:(prefs.update(widget=v),saveprefs(),show('Music')),widget==v)
+def online(url,params,done):
+    def request_data():
+        from urllib.request import Request,urlopen
+        from urllib.parse import urlencode
+        try:
+            with urlopen(Request(url+'?'+urlencode(params),headers={'User-Agent':'SayDoDesktop/0.3'}),timeout=10) as res:
+                data=json.loads(res.read(1500000))
+            root.after(0,lambda:done(data))
+        except Exception:root.after(0,lambda:done(None))
+    threading.Thread(target=request_data,daemon=True).start()
 def translate():
-    s=ask('Translate','Text to open in Google Translate in your browser')
-    if s:
-        import webbrowser,urllib.parse
-        webbrowser.open('https://translate.google.com/?sl=auto&tl=en&text='+urllib.parse.quote(s))
+    w=window('Translation')
+    tk.Label(w,text='Language pair    •    en|fr, en|hi, en|te',bg=bg,fg=grey).pack(pady=10)
+    pairbox=tk.Entry(w)
+    pairbox.insert(0,'en|fr')
+    pairbox.pack()
+    source=tk.Text(w,width=36,height=4,wrap='word',bg='#215bb7',fg='white',insertbackground='white',padx=10,pady=8)
+    source.pack(padx=16,pady=12)
+    output=tk.Text(w,width=36,height=5,wrap='word',bg='#212128',fg=white,padx=10,pady=8)
+    output.pack(padx=16)
+    def result_(s):
+        if w.winfo_exists():
+            output.delete('1.0','end');output.insert('1.0',s)
+    def submit():
+        text=source.get('1.0','end').strip()
+        if not text or len(text.encode())>500:return result_('Enter 1–500 bytes of text.')
+        result_('Translating…')
+        online('https://api.mymemory.translated.net/get',dict(q=text,langpair=pairbox.get()),lambda data:result_(((data or {}).get('responseData') or {}).get('translatedText') or 'Translation unavailable. Check language pair.'))
+    button(w,'Send to MyMemory and translate',submit,blue).pack(pady=10)
+    w.protocol('WM_DELETE_WINDOW',lambda:close(w))
+    source.focus_force()
+def fetchlyrics():
+    if not song.get('title'):return
+    track=song.copy()
+    if not messagebox.askyesno('Lyrics','Send this song title and artist to LRCLIB for timed lyrics?'):return
+    def receive(data):
+        if song.get('title')!=track['title']:return
+        raw=next((v.get('syncedLyrics') for v in data if v.get('syncedLyrics')),'') if isinstance(data,list) else ''
+        lyrics[:]=[(int(m)*60+float(s),line) for m,s,line in re.findall(r'\[(\d+):(\d+\.?' + r'\d*)\](.*)',raw)]
+        if not lyrics:messagebox.showinfo('Lyrics','No timed lyrics found. Click the lyric area to load an LRC file.')
+    online('https://lrclib.net/api/search',{'track_name':track['title'],'artist_name':track.get('artist','')},receive)
 def agents():
     path=folder/'agent.json'
     try:
@@ -705,7 +757,9 @@ def agents():
     except Exception:
         label(30,92,'Waiting for local agent status',19)
         label(30,132,str(path),12,grey)
-    chip(520,165,170,'Copy setup prompt',lambda:copyitem(('Text','Write your progress as JSON with name and status fields to '+str(path))))
+    bridge=str(Path(sys.executable).with_name('SayDoAgent.exe'))
+    setup=json.dumps({'mcpServers':{'saydo':{'command':bridge,'args':[]}}})
+    chip(500,165,190,'Copy MCP configuration',lambda:copyitem(('Text',setup)))
 def toolscreen():
     for i,(name,sub,glyph,sky,fn) in enumerate([
         ('Audio','Per-app volume','▂▅▇▃▆','#5296ef',lambda:os.startfile('ms-settings:apps-volume')),
@@ -717,7 +771,18 @@ def toolscreen():
         box(x,44,170,120,sky,17)
         for y,c in [(130,'#6fd650'),(140,'#b7ed35'),(150,'#d5f54a')]:
             canvas.create_rectangle(x,y,x+170,y+11,fill=c,outline='')
-        label(x+85,104,glyph,42,anchor='center')
+        def pix(xx,yy,w,h,color):
+            canvas.create_rectangle(x+xx,yy,x+xx+w,yy+h,fill=color,outline='')
+        for j in range(7):
+            pix(j*24,128-(j%3)*4,25,12,'#7fdb39')
+        if i==0:
+            for j,h in enumerate([36,56,48,37,28,44,35,23,16,29]):pix(21+j*13,134-h,9,h,'white')
+        elif i==1:
+            pix(55,96,60,36,'white');pix(65,91,18,6,'white');pix(73,101,24,24,'#151533');pix(79,107,12,12,'#489dee')
+        elif i==2:
+            pix(54,91,62,40,'white');pix(61,100,48,22,'#13131a');pix(72,107,6,8,'white');pix(93,107,6,8,'white');pix(83,80,4,13,'white')
+        else:
+            pix(69,96,32,29,'white');pix(76,89,18,10,'white');pix(62,122,46,7,'white');pix(80,130,10,5,'#ff9a00')
         label(x+12,185,name,18,font='Georgia')
         label(x+12,209,sub,12,grey)
         hit(x,44,170,184,fn)
@@ -728,7 +793,10 @@ def combo(key):
 def paint():
     targets.clear();pictures.clear();canvas.delete('all')
     if not opened:
-        label(18,19,fmt(remaining()) if until or held else short(song.get('title') or next((t['title'] for t in lines() if not t.get('done')),'SayDo'),25),14)
+        if until or held:
+            canvas.create_oval(10,5,37,32,outline='#444444',width=3)
+            canvas.create_arc(10,5,37,32,start=90,extent=-359.9*remaining()/duration,style='arc',outline='#ffd245',width=3)
+        label(48 if until or held else 18,19,fmt(remaining()) if until or held else short(song.get('title') or next((t['title'] for t in lines() if not t.get('done')),'SayDo'),25),14)
         label(249,19,'Ⅱ' if song.get('playing') else time.strftime('%H:%M'),13,blue,anchor='e')
         hit(0,0,265,38,expand)
         return
@@ -790,9 +858,17 @@ def smoke_test():
     start_tray()
     settings()
     close(root.grab_current())
+    translate()
+    close(root.grab_current())
     notes()
     close(root.grab_current())
     for name in ['Widgets','Tools','Agents','Music','Customise','Tray','Tasks']:show(name)
+    keep('Text','hello')
+    assert history[0][1]=='hello'
+    settime(60)
+    focus();focus()
+    assert held>0
+    settime(1500)
     entry.insert(0,'Sample task')
     add()
     assert len(lines())==1
