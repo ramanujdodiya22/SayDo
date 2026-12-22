@@ -1,6 +1,8 @@
 name: Screenshots
 
 on:
+  push:
+    branches: [android-ui-check]
   workflow_dispatch:
     inputs:
       screens:
@@ -13,7 +15,7 @@ on:
         default: "both"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   shots:
@@ -74,8 +76,8 @@ jobs:
       - name: Take screenshots
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          SHOTS: ${{ inputs.screens }}
-          THEMES: ${{ inputs.themes }}
+          SHOTS: "01-home,03-profile,10-projects,11-goals,12-routines,18-settings,21-notes,31-expenses,34-focus"
+          THEMES: "light"
         with:
           api-level: 34
           target: google_apis
@@ -86,13 +88,9 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash src/ci/shots.sh
 
-      - name: Zip screenshots
-        run: cd src/out && zip -qr shots.zip shots
-
-      - name: Publish screenshots
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: shots-${{ github.run_number }}
-          name: Screenshots ${{ github.run_number }}
-          prerelease: true
-          files: src/out/shots.zip
+          name: demo-screens
+          path: src/out/shots/*.png
+          if-no-files-found: error
+          retention-days: 1
