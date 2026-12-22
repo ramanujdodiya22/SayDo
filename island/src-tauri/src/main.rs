@@ -40,9 +40,27 @@ async fn http(url:String,body:Option<String>)->Result<String,String>{
  Ok(data)
  }).await.map_err(|e|e.to_string())?
 }
+fn startup(action:Option<bool>)->Result<bool,String>{
+ use std::os::windows::process::CommandExt;
+ let mut cmd=std::process::Command::new("reg.exe");
+ cmd.creation_flags(0x08000000);
+ let key=r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+ if let Some(enabled)=action{
+   if enabled{
+     let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+     let out=cmd.args(["add",key,"/v","SayDoIsland","/t","REG_SZ","/d"]).arg(format!("\"{}\"",exe.display())).arg("/f").output().map_err(|e|e.to_string())?;
+     if !out.status.success(){return Err("Could not enable Windows startup".into())}
+   }else{
+     let exists=startup(None)?;
+     if exists && !cmd.args(["delete",key,"/v","SayDoIsland","/f"]).output().map_err(|e|e.to_string())?.status.success(){return Err("Could not disable Windows startup".into())}
+   }
+ }
+ Ok(std::process::Command::new("reg.exe").creation_flags(0x08000000).args(["query",key,"/v","SayDoIsland"]).output().map_err(|e|e.to_string())?.status.success())
+}
 #[tauri::command]
 fn system(op:String,value:Option<String>)->Result<String,String>{
  match op.as_str(){
+ "startup-status"|"startup-on"|"startup-off"=>{let action=match op.as_str(){"startup-on"=>Some(true),"startup-off"=>Some(false),_=>None};return startup(action).map(|v|v.to_string())},
  "agent"=>return Ok(fs::read_to_string(folder().join("agent.json")).unwrap_or_default()),
  "stats"=>unsafe{use windows_sys::Win32::System::SystemInformation::*;let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;let _=GlobalMemoryStatusEx(&mut m);return Ok(json!({"cpu":"--","ram":m.dwMemoryLoad}).to_string())},
  "read"|"copy"=>{let mut c=arboard::Clipboard::new().map_err(|e|e.to_string())?;if op=="read"{return Ok(c.get_text().unwrap_or_default())}c.set_text(value.unwrap_or_default()).map_err(|e|e.to_string())?},
@@ -75,6 +93,7 @@ fn ready(){if test(){let _=fs::write(folder().join("passed"),"ok");}}
 fn main(){
  unsafe{let key:Vec<u16>="Local\\SayDoDesktopPrototype".encode_utf16().chain(Some(0)).collect();let _handle=CreateMutexW(null_mut(),0,key.as_ptr());if GetLastError()==183{return}}
  fs::create_dir_all(folder()).unwrap();
+ if !test(){let marker=folder().join("startup-initialized");if !marker.exists(){if startup(Some(true)).is_ok(){let _=fs::write(marker,"enabled");}}}
  tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready]).setup(|app|{
  let w=app.get_webview_window("main").unwrap();
  let m=w.primary_monitor()?.unwrap();let dpi=m.scale_factor();
