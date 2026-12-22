@@ -78,7 +78,7 @@ function App(){
    poll();check()
    return ()=>{disposed=true;[a,b,c,d].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
  },[])
- useLayoutEffect(()=>{if(native&&box.current){const el=box.current;const updateBounds=()=>{invoke('bounds',{w:el.offsetWidth,h:el.offsetHeight}).catch(console.error)};const o=new ResizeObserver(updateBounds);o.observe(el);updateBounds();return()=>o.disconnect()}},[opened,view])
+ useLayoutEffect(()=>{if(native&&box.current){const el=box.current;const updateBounds=()=>{invoke('bounds',{w:el.offsetWidth+(el.classList.contains('compact')?26:0),h:el.offsetHeight}).catch(console.error)};const o=new ResizeObserver(updateBounds);o.observe(el);updateBounds();return()=>o.disconnect()}},[opened,view,running,message,song.title])
  effect(()=>{prefs.timer=timing;save('desktop',prefs)},[timing])
  const seen=useRef(new Set())
  effect(()=>{
@@ -148,10 +148,10 @@ function App(){
      </div>
   }
  }
- return <motion.div ref={box} layout className={'island '+(opened?'expanded':'compact')+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{type:'spring',stiffness:480,damping:39,mass:.85}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>!opened&&open(true)}>
+ return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message||song.title?'compact live':'compact'))+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{type:'spring',stiffness:480,damping:39,mass:.85}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>!opened&&open(true)}>
  {opened&&<header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>go('Settings')}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>}
  <AnimatePresence initial={false} mode="popLayout"><motion.div key={opened?view:'collapsed'} initial={{opacity:0,y:-6}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:still?0:level==='Light'?.09:.16}}>
- {opened?<>{page()}</>:<div className="mini">{running?<Timer/>:<PanelsTopLeft/>}<b>{message|| (running?fmt(remain):song.title||tasks[0]?.title||'SayDo')}</b><small>{hhmm(now)}</small></div>}
+ {opened?<>{page()}</>:<div className="mini">{running||message||song.title?<>{running?<Timer/>:<PanelsTopLeft/>}<b>{message||(running?fmt(remain):song.title)}</b><small>{hhmm(now)}</small></>:<time>{new Date(now).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\u202f/g,' ')}</time>}</div>}
  </motion.div></AnimatePresence></motion.div>
 }
 async function boot(){
