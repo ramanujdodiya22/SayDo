@@ -106,3 +106,41 @@ header nav button{padding:4px 6px;height:25px}
 .tray-empty h2{font:20px Georgia}
 .tray-empty small{font-size:13px}
 @media(max-width:760px){.music .media-right{padding:5px}.song-details h1{font-size:17px}.song .cover{width:55px;height:55px}.music{height:150px}.tray-search input{width:100%}.widget-choice{overflow:auto}.tray-head{left:32%}}
+
+/* Blue-sky settings composition from agent-live.mp4: side navigation,
+   pastel sky, paper controls, grass footer. */
+.view-Settings.expanded{width:min(790px,99vw);padding:0 6px 5px;border-radius:0 0 24px 24px}
+.view-Settings header{height:30px;padding:0 10px}
+.settings-scene{display:flex;height:477px;background:#53acf7;border-radius:16px 16px 20px 20px;overflow:hidden;isolation:isolate;position:relative}
+.settings-sidebar{width:190px;flex-shrink:0;background:linear-gradient(180deg,#216be6 0%,#1966df 70%,#4a9ff5 100%);padding:14px 9px;display:flex;flex-direction:column;gap:2px;color:#fff;position:relative}
+.settings-sidebar:after{content:'';position:absolute;bottom:0;left:0;right:0;height:64px;opacity:.5;background:repeating-linear-gradient(90deg,#7bdcf8 0 12px,#429cfc 12px 24px);clip-path:polygon(0 77%,22% 65%,22% 49%,47% 49%,47% 72%,70% 72%,70% 35%,100% 35%,100% 100%,0 100%)}
+.settings-search{background:#ffffff33;border-radius:12px;padding:11px;display:flex;gap:8px;align-items:center;font-size:11px;margin:0 0 15px}
+.settings-search svg{width:14px}
+.settings-sidebar button{display:flex;gap:12px;align-items:center;text-align:left;font-size:13px;border-radius:10px;padding:8px 11px;position:relative;z-index:1}
+.settings-sidebar button span{font-size:16px;min-width:18px}
+.settings-sidebar button.selected{color:#202128;background:#fff;box-shadow:0 2px 5px #0002}
+.settings-main{position:relative;display:flex;flex-direction:column;min-width:0;flex:1;color:#282a2e}
+.settings-sky{height:70px;display:flex;align-items:center;padding:12px 22px;background:linear-gradient(#469fff 0%,#8bcdf8 100%);position:relative;overflow:hidden;color:white}
+.settings-sky h1{font:27px Georgia,serif;z-index:1}
+.settings-cloud{position:absolute;right:20px;top:-26px;font-size:95px;color:#fff;opacity:.9}
+.settings-paper{margin:0 17px 0 17px;border-radius:16px 16px 0 0;background:#f9f9fb;flex:1;overflow-y:auto;padding:22px 19px;color:#333}
+.settings-paper small{font-size:12px;color:#999;display:block;margin:5px 0 16px}
+.setting-line{display:flex;align-items:center;gap:12px;justify-content:space-between;min-height:60px;margin-bottom:10px}
+.setting-line b{font-size:14px;font-weight:500}
+.setting-line p{color:#8e9099;font-size:12px;margin:7px 0 0}
+.setting-line>span{color:#5c6575;font-size:12px}
+.setting-line button:not(.toggle){background:#e9edf5;color:#2f5bb9;border-radius:12px;padding:8px 14px}
+.setting-line code{font-size:12px;background:#e9ebef;color:#4b5060;padding:8px 10px;border-radius:8px}
+.toggle{height:25px;width:46px;border-radius:20px;background:#ccd0d8;position:relative;flex-shrink:0;padding:0}
+.toggle:after{content:'';position:absolute;left:3px;top:3px;height:19px;width:19px;border-radius:50%;background:#fff;transition:left .18s}
+.toggle.enabled{background:#3482ed}
+.toggle.enabled:after{left:24px}
+.setting-buttons .tabs{background:#eceef4;width:max-content}
+.setting-buttons button{color:#626979}
+.setting-buttons .tabs .on{background:#3387ef!important;color:white}
+.settings-footer{background:#a7ed36;min-height:40px;padding:6px 13px;display:flex;justify-content:flex-end;align-items:center;gap:8px;position:relative}
+.settings-footer:before{content:'';position:absolute;top:-5px;left:0;right:0;height:10px;background:#2cb850;clip-path:polygon(0 50%,11% 50%,11% 0,23% 0,23% 43%,36% 43%,36% 8%,45% 8%,45% 48%,67% 48%,67% 8%,86% 8%,86% 50%,100% 50%,100% 100%,0 100%)}
+.settings-footer span{margin-right:auto;font-size:11px;color:#35601c}
+.settings-footer button{background:#fff;color:#333;padding:7px 18px;font-size:12px}
+.settings-footer button.settings-save{background:#2d7de7;color:#fff}
+@media(max-width:650px){.settings-scene{height:430px}.settings-sidebar{width:130px}.settings-sidebar button{padding:7px 2px;font-size:11px;gap:4px}.settings-paper{padding:12px;margin:0 8px}.settings-sky{height:53px}.settings-sky h1{font-size:22px}.setting-line b{font-size:12px}}
