@@ -1,10 +1,10 @@
 import React,{useState as state,useEffect as effect,useLayoutEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {motion,AnimatePresence,Reorder} from 'motion/react'
+import {motion,Reorder} from 'motion/react'
 import {listen} from '@tauri-apps/api/event'
 import {invoke} from '@tauri-apps/api/core'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
-import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,Pin,Camera,Bot,Bell,AudioLines,Languages,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
+import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,Pin,Bell,Languages,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
 import {native,read,save,visible,edit,sync,pair,sys,http} from './data'
 import './style.css'
 let db:any,prefs:any,busy=false,locked=false
@@ -12,7 +12,50 @@ const pad=n=>String(n).padStart(2,'0'),fmt=n=>pad(Math.floor(n/60))+':'+pad(Math
 const date=(n=Date.now())=>new Date(n).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})
 const hhmm=n=>new Date(n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
 const pages=['Home','Tray','Widgets','Tools'],icons=[House,Inbox,PanelsTopLeft,LayoutGrid]
-const PixelScene=({kind})=>{const palettes=[['#319ef4','#54b9fa','#91d7fd'],['#a15fe6','#bf85f3','#e0b5fc'],['#ffaf25','#ffd34f','#ffe17a']];const [sky,mid,low]=palettes[kind];return <svg className="pixel-scene" viewBox="0 0 240 155" preserveAspectRatio="none" shapeRendering="crispEdges"><rect width="240" height="155" fill={sky}/><rect y="23" width="240" height="39" fill={mid}/><rect y="62" width="240" height="41" fill={low}/><path d="M0 100H40V96H60V92H100V94H148V96H183V100H240V155H0Z" fill="#17a853"/><path d="M0 111H240V155H0Z" fill="#b6e936"/><path d="M0 117H240V155H0Z" fill="#c8f044"/>{[[-10,12],[192,35],[67,3]].map(([x,y],i)=><g key={i} fill="white"><rect x={x+12} y={y} width="24" height="6"/><rect x={x+6} y={y+6} width="41" height="6"/><rect x={x} y={y+12} width="57" height="6"/></g>)}{kind===0?<g><g fill="#fff">{[0,1,2,3,4,5,6,7,8].map((n)=><rect key={n} x={49+n*16} y={114-(n*13%42)} width="12" height={18+(n*13%42)}/>)}</g><g fill="#050e12"><rect x="20" y="83" width="9" height="17"/><rect x="29" y="92" width="9" height="8"/><rect x="201" y="81" width="9" height="18"/><rect x="210" y="73" width="9" height="26"/></g></g>:kind===1?<g transform="translate(88 60)"><rect x="-9" y="9" width="95" height="65" rx="0" fill="#fff"/><rect x="2" y="0" width="75" height="76" fill="#fff"/><rect x="26" y="7" width="44" height="46" fill="#17213d"/><rect x="33" y="14" width="30" height="30" fill="#000"/><rect x="39" y="20" width="18" height="18" fill="#3897f7"/><rect x="65" y="12" width="8" height="8" fill="#fa739f"/><rect x="10" y="-7" width="9" height="8" fill="#fadb59"/></g>:<g transform="translate(76 57)"><rect x="18" y="7" width="76" height="74" fill="#fff"/><rect x="4" y="19" width="101" height="47" fill="#fff"/><rect x="23" y="23" width="72" height="41" fill="#101016"/><rect x="34" y="35" width="16" height="14" fill="#fff"/><rect x="66" y="35" width="16" height="14" fill="#fff"/><rect x="55" y="0" width="8" height="11" fill="#f07e94"/></g>}{Array.from({length:22},(_,i)=><rect key={i} x={(i*43)%240} y={127+(i*19)%26} width="3" height="5" fill={i%3?'#46bf68':'#faf5a8'}/>)}</svg>};
+import {position,findLyrics} from './lyrics.mjs'
+function Lyrics({song,still,retry,enabled}){
+ const [lines,setLines]=state<any[]>([]),[label,setLabel]=state(''),[idx,index]=state(-1)
+ effect(()=>{
+  let cancelled=false
+  setLines([]);index(-1)
+  if(!song.title||!enabled)return
+  setLabel('Finding lyrics…')
+  findLyrics(song,http).then(rows=>{
+   if(!cancelled){setLines(rows);setLabel(rows.length?'':'No synced lyrics found')}
+  }).catch(()=>{if(!cancelled)setLabel('Couldn’t reach LRCLIB')})
+  return ()=>{cancelled=true}
+ },[song.id,song.title,song.artist,retry,enabled])
+ effect(()=>{
+  if(!lines.length)return
+  let timeout
+  function tick(){
+   const pos=position(song,performance.now())
+   const next=lines.findIndex(row=>row[0]>pos)
+   index(next<0?lines.length-1:next-1)
+   if(song.playing&&next>=0&&(!song.end||lines[next][0]<=song.end))
+    timeout=setTimeout(tick,Math.max(10,(lines[next][0]-pos)*1000+2))
+  }
+  tick()
+  return ()=>clearTimeout(timeout)
+ },[lines,song])
+ if(!song.title||!enabled||!lines.length)return <div className="lyric-lines"><b>{!song.title?'Play a song':!enabled?'Lyrics are off':label}</b><p>{!song.title?'Open Spotify or YouTube':!enabled?'Enable in Settings → Media':'Synced by LRCLIB'}</p></div>
+ return <div className="rolling">{lines.map(([at,line],i)=>Math.abs(i-idx)<=3&&<div key={i} className={idx===i?'current':''} style={{transform:'translateY('+((i-idx)*34)+'px)',opacity:i===idx?1:i===idx+1?.62:0,transition:still?'none':undefined}}>{line}</div>)}</div>
+}
+
+function Updates(){
+ const [result,show]=state<any>({})
+ async function checkBuild(){
+  show({text:'Checking…'})
+  try{
+   const r:any=await invoke('updates')
+   show({...r,text:r.number?'Build '+r.number+' available. Sign in to GitHub to download.':'Up to date · Build '+r.current})
+  }catch{show({text:'Could not check GitHub. Try again.'})}
+ }
+ return <div className="setting-line"><div><b>Windows preview</b><p>{result.text||'Updates from windows-preview'}</p></div>
+ {result.artifact?<button onClick={()=>sys('download',result.run+'/'+result.artifact).catch(()=>show({text:'Could not open GitHub'}))}>Download ZIP</button>:<button disabled={result.text==='Checking…'} onClick={checkBuild}>Check for updates</button>}</div>
+}
+const topics={'General':'hover clipboard pin','Appearance':'motion performance balanced still','Behavior':'escape drag files','Media':'lyrics music synced','Spotlight & tools':'translation shelf tray notifications','Shortcuts':'keyboard','System':'cpu ram startup windows updates','Account':'android phone pair sync'}
+
 const digits=['0e11111111110e','040c040404040e','0e11010204081f','1e01010e01011e','02060a121f0202','1f10101e01011e','0e10101e11110e','1f010204080808','0e11110e11110e','0e11110f01010e']
 function Dots({time}){
  return <svg viewBox="0 0 134 35" className="dots">{[...time].map((c,i)=>Array.from({length:35},(_,j)=>{
@@ -24,7 +67,7 @@ function App(){
  const [startup,setStartup]=state(false)
  effect(()=>{if(native)sys('startup-status').then(v=>setStartup(v==='true')).catch(()=>{})},[])
  async function changeStartup(){try{setStartup((await sys(startup?'startup-off':'startup-on'))==='true')}catch{say('Could not change Windows startup')}}
- const [settingsTab,settingsPage]=state('General'),[stats,stat]=state({cpu:'--',ram:'--'}),[opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Paired':'Pair phone'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Timer','Notepad','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[lyrics,verse]=state<any[]>([]),[options,update]=state({...prefs}),[message,say]=state(''),[agent,report]=state<any>({}),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[result,translate]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
+ const [settingsTab,settingsPage]=state('General'),[stats,stat]=state({cpu:null,ram:null}),[opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Paired':'Pair phone'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Timer','Notepad','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[retry,reloadLyrics]=state(0),[options,update]=state({...prefs}),[message,say]=state(''),[term,searchSettings]=state(''),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[result,translate]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
  const live=useRef<any>({}),box=useRef<HTMLDivElement>(null)
  const list:any[]=Object.values(visible(db)).sort((a:any,b:any)=>(a.dueAt||1e14)-(b.dueAt||1e14)||b.createdAt-a.createdAt)
  const tasks=list.filter(t=>!!t.done===done),events=list.filter(t=>t.dueAt&&!t.done)
@@ -52,29 +95,31 @@ function App(){
    form(t||{id:crypto.randomUUID(),title:'',done:false,project:db.project||'',createdAt:Date.now(),recurrence:'none',dueAt:event?Math.ceil((Date.now()+60000)/3600000)*3600000:0});go('Edit task')
  }
  const append=(kind,value)=>collect(a=>[{kind,value},...a.filter(x=>x.value!==value)].slice(0,40))
- live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false)open(true)},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
+ live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false){clock(Date.now());open(true)}},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
  effect(()=>{
    let exit:any,disposed=false,un:any[]=[]
    const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},0)}
-   const key=e=>{if(e.key==='Escape'){(document.activeElement as any)?.blur();pin(false);open(false)}}
+   const key=e=>{if(e.key==='Escape'&&prefs.escape!==false){(document.activeElement as any)?.blur();pin(false);open(false)}}
    window.addEventListener('keydown',key)
    if(native){
      listen<boolean>('inside',e=>onInside(e.payload)).then(f=>un.push(f))
      listen<string>('shortcut',e=>live.current.key(e.payload)).then(f=>un.push(f))
-     getCurrentWebview().onDragDropEvent(e=>{if(e.payload.type==='drop'){e.payload.paths.forEach(p=>append('Files',p));go('Tray')}}).then(f=>un.push(f))
+     getCurrentWebview().onDragDropEvent(e=>{if(e.payload.type==='drop'&&prefs.drops!==false){e.payload.paths.forEach(p=>append('Files',p));go('Tray')}}).then(f=>un.push(f))
    }
    let last='',pending=false
    const poll=async()=>{
      if(!native||pending)return
      pending=true
      try{
-       if(prefs.clipboard){const v=await sys('read');if(v&&v!==last&&v.length<50000&&!v.includes('SAYDO1:'))append(/^https?:/.test(v)?'Links':/^#[0-9a-f]{6}$/i.test(v)?'Colors':v.includes('\n')?'Code':'Text',v);last=v}
-       if(live.current.view==='Agents')report(JSON.parse((await sys('agent'))||'{}'))
-       if(live.current.view==='Home'||!live.current.opened)track(await invoke('media')||{})
+       if(prefs.clipboard){const v=await sys('read');if(prefs.clipboard&&v&&v!==last&&v.length<50000&&!v.includes('SAYDO1:'))append(/^https?:/.test(v)?'Links':/^#[0-9a-f]{6}$/i.test(v)?'Colors':v.includes('\n')?'Code':'Text',v);last=v}
+
+
      }catch{}finally{pending=false}
    }
-   const gather=async()=>{if(native){try{stat(JSON.parse(await sys('stats')))}catch{}}};gather();const d=setInterval(gather,3500)
-   const a=setInterval(()=>clock(Date.now()),500),b=setInterval(()=>live.current.check(),30000),c=setInterval(poll,2000)
+   const gather=async()=>{if(native&&live.current.opened&&['Widgets','Settings'].includes(live.current.view)){try{stat(JSON.parse(await sys('stats')))}catch{}}}
+
+   const d=setInterval(gather,3500)
+   const a=setInterval(()=>{const t=Date.now();if(live.current.opened||prefs.timer?.end||Math.floor(t/10000)!==Math.floor((t-1000)/10000))clock(t)},1000),b=setInterval(()=>live.current.check(),30000),c=setInterval(poll,2000)
    poll();check()
    return ()=>{disposed=true;[a,b,c,d].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
  },[])
@@ -85,7 +130,27 @@ function App(){
   if(running&&!remain){notify(timing.mode+' complete');reset()}
   for(const t of list)if(!t.done)for(const v of t.reminders||[])if(now>=v&&now-v<60000&&!seen.current.has(t.id+v)){seen.current.add(t.id+v);notify(t.title)}
  },[now])
- effect(()=>verse([]),[song.title])
+ effect(()=>{
+  if(!native||!opened||!['Widgets','Settings'].includes(view))return
+  const get=()=>sys('stats').then(s=>stat(JSON.parse(s))).catch(()=>{})
+  get()
+ },[opened,view])
+ const known=useRef('')
+ effect(()=>{
+  if(!native||(opened&&view!=='Home'))return
+  let done=false,timeout
+  async function readMedia(){
+   try{
+    const next:any=await invoke('media',{known:known.current})
+    if(done)return
+    known.current=next?.id||''
+    track(old=>next?{...next,sample:performance.now(),art:next.art||(old.id===next.id?old.art:null)}:old.title?{}:old)
+   }catch{}finally{if(!done)timeout=setTimeout(readMedia,opened?1000:3000)}
+  }
+  readMedia()
+  return ()=>{done=true;clearTimeout(timeout)}
+ },[opened,view])
+
  function row(t){return <div key={t.id} className="row"><button className="check" aria-label="Toggle completion" onClick={()=>commit({...t,done:!t.done,completedAt:t.done?0:Date.now(),doneBy:t.done?'':'Desktop'})}>{t.done&&<Check/>}</button><button onClick={()=>editor(t)}>{t.title}</button>{!!t.dueAt&&<small>{hhmm(t.dueAt)}</small>}</div>}
  const tabs=(a,selected,fn)=><div className="tabs">{a.map(x=><button className={selected===x?'on':''} key={x} onClick={()=>fn(x)}>{x}</button>)}</div>
  function card(k){
@@ -108,51 +173,51 @@ function App(){
  live.current.order=items
  const today=new Date(now),day=today.getDate(),suffix=day>10&&day<14?'th':({1:'st',2:'nd',3:'rd'}[day%10]||'th')
  const filtered=clips.filter(c=>(filter==='All'||(filter==='Pinned'?c.pinned:filter===c.kind))&&c.value.toLowerCase().includes(query.toLowerCase()))
- const active=lyrics.filter(x=>x[0]<=song.pos).length-1
+ const elapsed=position(song,performance.now())
  function page(){
   switch(view){
-   case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div className="stat-pills"><span>▣ CPU {stats.cpu}%</span><span>▣ RAM {stats.ram}%</span></div></div><Reorder.Group axis="x" values={items} onReorder={reorder} className="cards">{items.map(card)}</Reorder.Group></>
+   case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div className="stat-pills"><button className="pair" onClick={()=>go('Pair Windows')}>{db.topic?'Phone sync':'Pair phone'}</button><span>CPU {stats.cpu==null?'…':stats.cpu+'%'}</span><span>RAM {stats.ram==null?'…':stats.ram+'%'}</span></div></div><Reorder.Group axis="x" values={items} onReorder={reorder} className="cards">{items.map(card)}</Reorder.Group></>
    case 'Home':return <div className="music" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}>
     <section className="media-left">
       <div className="song"><div className="cover">{!song.art&&<Music/>}</div><div className="song-details"><h1>{song.title||'No media playing'}</h1><p>{song.artist||'Artist name'}</p></div><div className="equalizer"><i/><i/><i/><i/><i/></div></div>
-      <div className="seek"><small>{fmt(song.pos||0)}</small><div className="progress"><i style={{width:Math.min(100,(song.pos||0)*100/(song.end||1))+'%'}}/></div><small>{fmt(song.end||0)}</small></div>
-      <div className="media-controls"><button title="Open clipboard" onClick={()=>go('Tray')}><Inbox/></button><div>{[SkipBack,song.playing?Pause:Play,SkipForward].map((Icon,i)=><button key={i} onClick={()=>sys(['prev','play','next'][i])}><Icon/></button>)}</div><button title="Audio" onClick={()=>sys('audio')}><AudioLines/></button></div>
+      <div className="seek"><small>{fmt(elapsed)}</small><div className="progress"><i style={{width:Math.min(100,(elapsed)*100/(song.end||1))+'%'}}/></div><small>{fmt(song.end||0)}</small></div>
+      <div className="media-controls"><button title="Open clipboard" onClick={()=>go('Tray')}><Inbox/></button><div>{[SkipBack,song.playing?Pause:Play,SkipForward].map((Icon,i)=><button key={i} aria-label={["Previous","Play or pause","Next"][i]} onClick={()=>sys(['prev','play','next'][i])}><Icon/></button>)}</div><span style={{width:36}}/></div>
     </section>
-    <aside className="media-right">{options.widget==='Clock'?<h1>{hhmm(now)}</h1>:options.widget==='Focus'?<Dots time={fmt(remain)}/>:options.widget==='Calendar'?<h1>{date()}</h1>:lyrics.length?<div className="lyric-lines"><b>{lyrics[Math.max(0,active)]?.[1]}</b><p>{lyrics[active+1]?.[1]}</p></div>:<div className="lyric-lines"><b>{song.title?'Find synced lyrics':'No widget'}</b><p>{song.title?'Press below to search LRCLIB':'Drag one here'}</p></div>}
-      <div className="media-actions"><button title="Lyrics" disabled={!song.title} onClick={async()=>{try{const data=JSON.parse(await http('https://lrclib.net/api/search?'+new URLSearchParams({track_name:song.title,artist_name:song.artist||''})));const l=data.find(v=>v.syncedLyrics)?.syncedLyrics||'';const a=Array.from(l.matchAll(/\[(\d+):([\d.]+)\](.*)/g),([_,m,s,t])=>[+m*60 + +s,t]);verse(a);if(!a.length)say('No synced lyrics found')}catch{say('Lyrics unavailable')}}}><Languages/></button><button title="Customise Home" onClick={()=>go('Customise')}><LayoutGrid/></button></div>
+    <aside className="media-right">{options.widget==='Clock'?<h1>{hhmm(now)}</h1>:options.widget==='Focus'?<Dots time={fmt(remain)}/>:options.widget==='Calendar'?<h1>{date()}</h1>:<Lyrics song={song} still={still} retry={retry} enabled={options.autoLyrics!==false}/>}
+      <div className="media-actions"><button title="Reload lyrics" disabled={!song.title||options.autoLyrics===false} onClick={()=>{change({widget:'Lyrics'});reloadLyrics(x=>x+1)}}><RefreshCw/></button><button title="Customise Home" onClick={()=>go('Customise')}><LayoutGrid/></button></div>
     </aside></div>
-   case 'Customise':return <div className="customise-home"><div className="customise-music"><div className="cover" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}><Music/></div><div><h2>{song.title||'No media playing'}</h2><small>{song.artist||'Artist name'}</small></div></div><div className="widget-choice"><div><h2>Customise</h2><small>Drag onto Home</small></div>{[['Focus',Timer],['Calendar',CalendarDays],['Clock',Clock3],['Digital',PanelsTopLeft],['Weather',PanelsTopLeft],['System',LayoutGrid]].map(([name,I]:any)=><button key={name} className={options.widget===name?'selected':''} onClick={()=>change({widget:name})}><I/><small>{name}</small></button>)}<button className="done-choice" onClick={()=>go('Home')}>✓ Done</button></div></div>
-   case 'Tray':return <div className="tray-page"><div className="tray-head"><div className="tray-search"><Search/><input placeholder="Search" value={query} onChange={e=>search(e.target.value)}/></div><button title="Clear" onClick={()=>collect([])}><X/></button></div><div className="tray-filters">{['All','Pinned','Links','Text','Code','Images','Colors','Files','Work','Ideas'].map(t=><button key={t} className={filter===t?'selected':''} onClick={()=>select(t)}>{t} <span>{t==='All'?clips.length:t==='Pinned'?clips.filter(x=>x.pinned).length:clips.filter(x=>x.kind===t).length}</span></button>)}</div><div className="clips tray-board">{filtered.length?filtered.map(c=><div className="clip-tile" key={c.value}><button className="clip-preview" onClick={()=>sys('copy',c.value)}><b>{c.kind}</b><span>{c.value.slice(0,170)}</span><small>{c.kind==='Files'?'File path':c.kind} · Copy</small></button><div className="clip-actions"><button title="Pin" onClick={()=>collect(a=>a.map(x=>x.value===c.value?{...x,pinned:!x.pinned}:x))}>{c.pinned?'★':'☆'}</button><button title="Delete" onClick={()=>collect(a=>a.filter(x=>x.value!==c.value))}><X/></button></div></div>):<div className="tray-empty"><Folder/><h2>Drop files here</h2><small>{options.clipboard?'Copied text appears here':'Turn on clipboard history in Settings'}</small></div>}</div></div>
-   case 'Tools':return <><div className="tools">{[0,1,2].map(i=><button key={i} onClick={()=>i<2?sys(i?'camera':'audio'):go('Agents')}><div className="pixel"><PixelScene kind={i}/></div><h2>{['Audio','Camera','Agents'][i]}</h2><small>{['Per-app volume','Photo and video','Connect over MCP'][i]}</small></button>)}</div><button className="extra-tool" onClick={()=>go('Notifications')}><Bell/> Notifications</button><button className="extra-tool" onClick={()=>go('Translation')}><Languages/> Translation</button></>
-   case 'Agents':return <section><h1>{agent.name||'Agents'}</h1><p>{agent.status||'Waiting for the SayDo agent bridge'}</p></section>
+   case 'Customise':return <div className="customise-home"><div className="customise-music"><div className="cover" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}><Music/></div><div><h2>{song.title||'No media playing'}</h2><small>{song.artist||'Artist name'}</small></div></div><div className="widget-choice"><div><h2>Customise</h2><small>Select a widget</small></div>{[['Focus',Timer],['Calendar',CalendarDays],['Clock',Clock3],['Lyrics',Music]].map(([name,I]:any)=><button key={name} className={options.widget===name?'selected':''} onClick={()=>change({widget:name})}><I/><small>{name}</small></button>)}<button className="done-choice" onClick={()=>go('Home')}>✓ Done</button></div></div>
+   case 'Tray':return <div className="tray-page"><div className="tray-head"><div className="tray-search"><Search/><input placeholder="Search" value={query} onChange={e=>search(e.target.value)}/></div><button disabled={!clips.length} onClick={()=>collect(a=>a.filter(c=>c.pinned))}>Clear unpinned</button></div><div className="tray-filters">{['All','Pinned','Links','Text','Code','Colors','Files'].map(t=><button key={t} className={filter===t?'selected':''} onClick={()=>select(t)}>{t} <span>{t==='All'?clips.length:t==='Pinned'?clips.filter(x=>x.pinned).length:clips.filter(x=>x.kind===t).length}</span></button>)}</div><div className="clips tray-board">{filtered.length?filtered.map(c=><div className="clip-tile" key={c.value}><button className="clip-preview" onClick={()=>sys('copy',c.value)}><b>{c.kind}</b><span>{c.value.slice(0,170)}</span><small>{c.kind==='Files'?'File path':c.kind} · Copy</small></button><div className="clip-actions"><button title="Pin" onClick={()=>collect(a=>a.map(x=>x.value===c.value?{...x,pinned:!x.pinned}:x))}>{c.pinned?'★':'☆'}</button><button title="Delete" onClick={()=>collect(a=>a.filter(x=>x.value!==c.value))}><X/></button></div></div>):<div className="tray-empty"><Folder/><h2>{clips.length?'No matching items':options.drops===false?'File drops are off':'Drop files here'}</h2><small>{options.clipboard?'Copied text appears here':'Turn on clipboard history in Settings'}</small></div>}</div></div>
+   case 'Tools':return <div className="utilities"><button onClick={()=>go('Notifications')}><Bell/> Notifications</button><button onClick={()=>go('Translation')}><Languages/> Translation</button></div>
+
    case 'Notifications':return <section><h1>Notifications</h1>{alerts.map((v,i)=><p key={i}>{v}</p>)}<button onClick={()=>sys('notifications')}>Windows notifications</button></section>
    case 'Translation':return <form onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{translate(JSON.parse(await http('https://api.mymemory.translated.net/get?'+new URLSearchParams(f as any))).responseData.translatedText)}catch{translate('Translation unavailable')}}}><input name="q" placeholder="Type to translate" required/><input aria-label="Languages" name="langpair" defaultValue="en|fr"/><button>Translate via MyMemory</button><p>{result}</p></form>
    case 'Edit task':return <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(!String(f.get('title')).trim())return;const when=e.currentTarget.querySelector('input[type=datetime-local]') as HTMLInputElement;const dueAt=when.value===when.defaultValue?task.dueAt:Date.parse(when.value)||0;commit({...task,title:String(f.get('title')).trim(),dueAt,...(dueAt===task.dueAt?{}:{allDay:false,reminders:dueAt?[dueAt]:[]})});go('Widgets')}}><h1>{task.title?'Edit task':'New task'}</h1><input autoFocus name="title" placeholder="What needs doing?" required defaultValue={task.title}/><input type="datetime-local" name="when" defaultValue={task.dueAt?new Date(task.dueAt-new Date(task.dueAt).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/><button>Save</button><small>Changing the time sets one reminder at the deadline.</small></form>
    case 'Custom timer':return <form onSubmit={e=>{e.preventDefault();reset(Number(new FormData(e.currentTarget).get('minutes'))*60);go('Widgets')}}><input type="number" min="1" max="1440" name="minutes" required placeholder="Minutes"/><button>Set timer</button></form>
-   case 'Pair Windows':return db.topic?<section><h1>{status}</h1><button onClick={check}>Refresh</button><button onClick={()=>{db.want=true;db.ready=false;check()}}>Request fresh phone copy</button></section>:<form onSubmit={e=>{e.preventDefault();try{const s=pair(String(new FormData(e.currentTarget).get('code')));if(s.project&&Object.keys(db.tasks).length){info('Use a personal invite');return}Object.values(db.tasks).forEach(t=>edit(s,t));db=s;save('state',db);check();go('Widgets')}catch{info('Invalid invite')}}}><h1>Pair Windows</h1><p>Android → initials → Pair Windows. Local tasks will be shared with your personal list.</p><input type="password" name="code" placeholder="Private invite" required/><button>Pair and sync</button></form>
+   case 'Pair Windows':return db.topic?<section><h1>Phone sync</h1><p role="status">{status}</p><p>Keep SayDo open on Android while syncing.</p><button onClick={check}>Refresh</button><button onClick={()=>{db.want=true;db.ready=false;check()}}>Request fresh phone copy</button></section>:<form onSubmit={e=>{e.preventDefault();try{const s=pair(String(new FormData(e.currentTarget).get('code')));if(s.project&&Object.keys(db.tasks).length){info('Use a personal invite');return}Object.values(db.tasks).forEach(t=>edit(s,t));db=s;save('state',db);check();}catch{info('Invalid invite')}}}><h1>Pair phone</h1><p>In SayDo on Android, tap your initials → Pair Windows → Continue → Copy invite code.</p><p>Transfer it privately to this PC. Keep SayDo open on your phone until tasks appear. Local tasks will be shared.</p><p role="status">{status==='Pair phone'?'':status}</p><input autoFocus autoComplete="off" type="password" name="code" placeholder="Private invite" required/><button>Pair and sync</button></form>
    case 'Settings':return <div className="settings-scene">
-     <div className="settings-sidebar"><div className="settings-search"><Search/><span>Search settings...</span></div>{[['General','⚙'],['Appearance','✦'],['Behavior','▦'],['Media','♫'],['Spotlight & tools','⌕'],['Shortcuts','▤'],['System','⚒'],['Account','♟']].map(([name,mark])=><button key={name} className={settingsTab===name?'selected':''} onClick={()=>settingsPage(name)}><span>{mark}</span>{name}</button>)}</div>
+     <div className="settings-sidebar"><div className="settings-search"><Search/><input aria-label="Search settings" placeholder="Search settings" value={term} onChange={e=>searchSettings(e.target.value)}/></div>{[['General','⚙'],['Appearance','✦'],['Behavior','▦'],['Media','♫'],['Spotlight & tools','⌕'],['Shortcuts','▤'],['System','⚒'],['Account','♟']].filter(([name])=>(name+' '+topics[name]).toLowerCase().includes(term.trim().toLowerCase())).map(([name,mark])=><button key={name} className={settingsTab===name?'selected':''} onClick={()=>{settingsPage(name);searchSettings('')}}><span>{mark}</span>{name}</button>)}</div>
      <div className="settings-main"><div className="settings-sky"><h1>{settingsTab}</h1><div className="settings-cloud">☁</div></div>
-       <div className="settings-paper">
-       {settingsTab==='General'?<><small>Startup</small><div className="setting-line"><div><b>Open on hover</b><p>Expand when you point to the island.</p></div><button role="switch" aria-checked={options.hover!==false} className={'toggle '+(options.hover!==false?'enabled':'')} onClick={()=>change({hover:options.hover===false})}/></div><div className="setting-line"><div><b>Clipboard history</b><p>Store copied text until SayDo closes.</p></div><button role="switch" aria-checked={!!options.clipboard} className={'toggle '+(options.clipboard?'enabled':'')} onClick={()=>change({clipboard:!options.clipboard})}/></div><small>Windows</small><div className="setting-line"><div><b>Pin island</b><p>Keep the island expanded while you work.</p></div><button role="switch" aria-checked={pinned} className={'toggle '+(pinned?'enabled':'')} onClick={()=>pin(!pinned)}/></div></>:null}
+       <div className="settings-paper" key={settingsTab}>
+       {settingsTab==='General'?<><small>Startup</small><div className="setting-line"><div><b>Open on hover</b><p>Expand when you point to the island.</p></div><button role="switch" aria-checked={options.hover!==false} className={'toggle '+(options.hover!==false?'enabled':'')} onClick={()=>change({hover:options.hover===false})}/></div><div className="setting-line"><div><b>Clipboard history</b><p>Store copied text until SayDo closes.</p></div><button role="switch" aria-checked={!!options.clipboard} className={'toggle '+(options.clipboard?'enabled':'')} onClick={()=>{if(options.clipboard)collect(a=>a.filter(x=>x.kind==='Files'));change({clipboard:!options.clipboard})}}/></div><small>Windows</small><div className="setting-line"><div><b>Pin island</b><p>Keep the island expanded while you work.</p></div><button role="switch" aria-checked={pinned} className={'toggle '+(pinned?'enabled':'')} onClick={()=>pin(!pinned)}/></div></>:null}
        {settingsTab==='Appearance'?<><small>Appearance & animation</small><div className="setting-line"><div><b>Motion</b><p>Turn transitions off to reduce activity.</p></div><button role="switch" aria-checked={!still} className={'toggle '+(!still?'enabled':'')} onClick={()=>change({motion:still,level:still?'Balanced':'Still'})}/></div><small>Performance</small><div className="setting-buttons">{tabs(['Best','Balanced','Light','Still'],level,v=>change({level:v,motion:v!=='Still'}))}</div></>:null}
-       {settingsTab==='Behavior'?<><small>Quick actions</small><div className="setting-line"><div><b>Escape collapses the island</b><p>Built into keyboard navigation.</p></div><span>On</span></div><div className="setting-line"><div><b>Dragging files</b><p>Drop files onto the island to save their paths.</p></div><span>On</span></div></>:null}
-       {settingsTab==='Media'?<><small>Music</small><div className="setting-line"><div><b>Now playing</b><p>Read the Windows media session.</p></div><span>On</span></div><div className="setting-line"><div><b>Synced lyrics</b><p>Lookup via LRCLIB on demand.</p></div><button onClick={()=>go('Home')}>Open music</button></div></>:null}
+       {settingsTab==='Behavior'&&[['escape','Escape collapses the island'],['drops','Accept dropped files']].map(([key,label])=><div className="setting-line" key={key}><b>{label}</b><button role="switch" aria-label={label} aria-checked={options[key]!==false} className={'toggle '+(options[key]!==false?'enabled':'')} onClick={()=>change({[key]:options[key]===false})}/></div>)}
+       {settingsTab==='Media'&&<><div className="setting-line"><div><b>Automatic lyrics</b><p>Send song title and artist to LRCLIB while viewing lyrics.</p></div><button role="switch" aria-label="Automatic lyrics" aria-checked={options.autoLyrics!==false} className={'toggle '+(options.autoLyrics!==false?'enabled':'')} onClick={()=>change({autoLyrics:options.autoLyrics===false})}/></div><div className="setting-line"><b>Now playing</b><button onClick={()=>go('Home')}>Open music</button></div></>}
        {settingsTab==='Spotlight & tools'?<><small>Tools</small><div className="setting-line"><div><b>Clipboard shelf</b><p>Local text, links, colours and dropped file paths.</p></div><button onClick={()=>go('Tray')}>Open tray</button></div><div className="setting-line"><div><b>Translation</b><p>Via MyMemory when requested.</p></div><button onClick={()=>go('Translation')}>Translate</button></div></>:null}
        {settingsTab==='Shortcuts'?<><small>Keyboard shortcuts</small>{[['Ctrl + Alt + Space','Add a task'],['Ctrl + Alt + N','Next track'],['Ctrl + Alt + T','Timer'],['Escape','Collapse island']].map(([k,v])=><div className="setting-line" key={k}><b>{v}</b><code>{k}</code></div>)}</>:null}
-       {settingsTab==='System'?<><small>Startup</small><div className="setting-line"><div><b>Start with Windows</b><p>Open SayDo when you sign in.</p></div><button aria-label="Start with Windows" role="switch" aria-checked={startup} className={'toggle '+(startup?'enabled':'')} onClick={changeStartup}/></div><small>Resources</small><div className="setting-line"><div><b>RAM usage</b><p>Overall system memory in use.</p></div><span>{stats.ram}%</span></div><div className="setting-line"><div><b>Local encryption</b><p>Windows DPAPI protects saved tasks.</p></div><span>Enabled</span></div></>:null}
+       {settingsTab==='System'?<><Updates/><small>Startup</small><div className="setting-line"><div><b>Start with Windows</b><p>Open SayDo when you sign in.</p></div><button aria-label="Start with Windows" role="switch" aria-checked={startup} className={'toggle '+(startup?'enabled':'')} onClick={changeStartup}/></div><small>Resources</small><div className="setting-line"><div><b>RAM usage</b><p>Overall system memory in use.</p></div><span>{stats.ram==null?"…":stats.ram+"%"}</span></div><div className="setting-line"><div><b>Local encryption</b><p>Windows DPAPI protects saved tasks.</p></div><span>Enabled</span></div></>:null}
        {settingsTab==='Account'?<><small>SayDo sync</small><div className="setting-line"><div><b>Android pairing</b><p>{status}</p></div><button onClick={()=>go('Pair Windows')}>Manage</button></div></>:null}
        </div>
-       <div className="settings-footer"><span>SayDo Island 0.6</span><button onClick={()=>{settingsPage('General');go('Widgets')}}>Apply</button><button className="settings-save" onClick={()=>go('Widgets')}>Save</button></div>
+       <div className="settings-footer"><span>Changes save automatically</span><button className="settings-save" onClick={()=>go('Widgets')}>Done</button></div>
      </div>
      </div>
   }
  }
- return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message||song.title?'compact live':'compact'))+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{type:'spring',stiffness:480,damping:39,mass:.85}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>!opened&&open(true)}>
+ return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message||song.title?'compact live':'compact'))+' motion-'+(still?'Still':level)+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{duration:level==='Light'?.13:level==='Best'?.28:.22,ease:[.22,.82,.25,1]}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>{if(!opened){clock(Date.now());open(true)}}}>
  {opened&&<header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>go('Settings')}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>}
- <AnimatePresence initial={false} mode="popLayout"><motion.div key={opened?view:'collapsed'} initial={{opacity:0,y:-6}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:still?0:level==='Light'?.09:.16}}>
+ <motion.div key={opened?view:'collapsed'} className="island-content" initial={{opacity:0}} animate={{opacity:1}} transition={{duration:still?0:.1,delay:still?0:opened?.04:.09}}>
  {opened?<>{page()}</>:<div className="mini">{running||message||song.title?<>{running?<Timer/>:<PanelsTopLeft/>}<b>{message||(running?fmt(remain):song.title)}</b><small>{hhmm(now)}</small></>:<time>{new Date(now).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\u202f/g,' ')}</time>}</div>}
- </motion.div></AnimatePresence></motion.div>
+ </motion.div></motion.div>
 }
 async function boot(){
  db={tasks:{},pending:{},project:'',...await read('state')};prefs=await read('desktop')

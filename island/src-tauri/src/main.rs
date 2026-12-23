@@ -55,6 +55,29 @@ async fn http(url:String,body:Option<String>)->Result<String,String>{
  Ok(data)
  }).await.map_err(|e|e.to_string())?
 }
+#[tauri::command]
+async fn updates()->Result<Value,String>{
+ tauri::async_runtime::spawn_blocking(||{
+  use std::io::Read;
+  let get=|path:&str|->Result<Value,String>{
+   let mut text=String::new();
+   ureq::get(&format!("https://api.github.com/repos/ramanujdodiya22/SayDo/actions/{path}"))
+    .set("User-Agent","SayDo-Windows").timeout(Duration::from_secs(12))
+    .call().map_err(|_|"GitHub unavailable".to_string())?.into_reader().take(1048576)
+    .read_to_string(&mut text).map_err(|e|e.to_string())?;
+   serde_json::from_str(&text).map_err(|e|e.to_string())
+  };
+  let response=get("workflows/windows.yml/runs?branch=windows-preview&event=push&status=success&per_page=1")?;
+  let run=&response["workflow_runs"][0];
+  let number=run["run_number"].as_u64().ok_or("No build")?;
+  let current=option_env!("GITHUB_RUN_NUMBER").unwrap_or("0").parse::<u64>().unwrap_or(0);
+  if number<=current{return Ok(json!({"current":current}))}
+  let id=run["id"].as_u64().ok_or("Missing run")?;
+  let files=get(&format!("runs/{id}/artifacts"))?;
+  let artifact=files["artifacts"].as_array().and_then(|a|a.iter().find(|x|x["name"]=="SayDo-Tauri" && x["expired"]==false)).and_then(|x|x["id"].as_u64()).ok_or("Build expired")?;
+  Ok(json!({"current":current,"number":number,"run":id,"artifact":artifact}))
+ }).await.map_err(|e|e.to_string())?
+}
 fn startup(action:Option<bool>)->Result<bool,String>{
  use std::os::windows::process::CommandExt;
  let mut cmd=std::process::Command::new("reg.exe");
@@ -75,6 +98,11 @@ fn startup(action:Option<bool>)->Result<bool,String>{
 #[tauri::command]
 fn system(op:String,value:Option<String>)->Result<String,String>{
  match op.as_str(){
+ "download"=>{let ids=value.unwrap_or_default();let (run,file)=ids.split_once('/').ok_or("Invalid build")?;
+  let run=run.parse::<u64>().map_err(|_|"Invalid run")?;
+  let file=file.parse::<u64>().map_err(|_|"Invalid artifact")?;
+  std::process::Command::new("explorer.exe").arg(format!("https://github.com/ramanujdodiya22/SayDo/actions/runs/{run}/artifacts/{file}")).spawn().map_err(|e|e.to_string())?;
+ },
  "startup-status"|"startup-on"|"startup-off"=>{let action=match op.as_str(){"startup-on"=>Some(true),"startup-off"=>Some(false),_=>None};return startup(action).map(|v|v.to_string())},
  "stats"=>unsafe{use windows_sys::Win32::System::SystemInformation::*;let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;let _=GlobalMemoryStatusEx(&mut m);return Ok(json!({"cpu":cpu_percent(),"ram":m.dwMemoryLoad}).to_string())},
  "read"|"copy"=>{let mut c=arboard::Clipboard::new().map_err(|e|e.to_string())?;if op=="read"{return Ok(c.get_text().unwrap_or_default())}c.set_text(value.unwrap_or_default()).map_err(|e|e.to_string())?},
@@ -96,7 +124,7 @@ async fn media(known:Option<String>)->Option<Value>{
  let id=format!("{title}\n{artist}");
  let image=if known.as_deref()==Some(id.as_str()){None}else{(||{let r=p.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;let n=r.Size().ok()?;if n>1500000{return None}
  let stream=r.GetInputStreamAt(0).ok()?;let reader=DataReader::CreateDataReader(&stream).ok()?;
- let mut bytes=vec![0;reader.LoadAsync(n as u32).ok()?.get().ok()? as usize];reader.ReadBytes(&mut bytes).ok()?;Some(STANDARD.encode(bytes))})();
+ let mut bytes=vec![0;reader.LoadAsync(n as u32).ok()?.get().ok()? as usize];reader.ReadBytes(&mut bytes).ok()?;Some(STANDARD.encode(bytes))})()};
  let playing=s.GetPlaybackInfo().ok()?.PlaybackStatus().ok()?.0==4;
  let updated=t.LastUpdatedTime().ok()?.UniversalTime;
  let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
@@ -112,12 +140,12 @@ static HEIGHT:AtomicI32=AtomicI32::new(36);
 #[tauri::command]
 fn bounds(w:i32,h:i32){WIDTH.store(w,Ordering::Relaxed);HEIGHT.store(h,Ordering::Relaxed)}
 #[tauri::command]
-fn ready(){if test(){let _=fs::write(folder().join("passed"),"ok");}}
+fn ready(){if test(){assert!(cpu_percent().is_some_and(|v|v<=100));let _=fs::write(folder().join("passed"),"ok");}}
 fn main(){
  unsafe{let key:Vec<u16>="Local\\SayDoDesktopPrototype".encode_utf16().chain(Some(0)).collect();let _handle=CreateMutexW(null_mut(),0,key.as_ptr());if GetLastError()==183{return}}
  fs::create_dir_all(folder()).unwrap();
  if !test(){let marker=folder().join("startup-initialized");if !marker.exists(){if startup(Some(true)).is_ok(){let _=fs::write(marker,"enabled");}}}
- tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready]).setup(|app|{
+ tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready,updates]).setup(|app|{
  let _=cpu_percent();
  let w=app.get_webview_window("main").unwrap();
  let m=w.primary_monitor()?.unwrap();let dpi=m.scale_factor();
