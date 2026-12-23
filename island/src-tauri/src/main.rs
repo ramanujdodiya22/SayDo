@@ -113,6 +113,20 @@ fn system(op:String,value:Option<String>)->Result<String,String>{
  }Ok(String::new())
 }
 #[tauri::command]
+async fn seek(seconds:f64,id:String)->Result<(),String>{
+ if !seconds.is_finite()||seconds<0.{return Err("Invalid position".into())}
+ tauri::async_runtime::spawn_blocking(move||{
+  use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Sessions;
+  let apply=||->Option<bool>{
+   let session=Sessions::RequestAsync().ok()?.get().ok()?.GetCurrentSession().ok()?;
+   let p=session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+   if format!("{}\n{}",p.Title().ok()?,p.Artist().ok()?)!=id{return None}
+   session.TryChangePlaybackPositionAsync((seconds*1e7) as i64).ok()?.get().ok()
+  };
+  if apply()==Some(true){Ok(())}else{Err("Seeking is unavailable for this player".to_string())}
+ }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
 async fn media(known:Option<String>)->Option<Value>{
  tauri::async_runtime::spawn_blocking(move||{
  use windows::{Media::Control::GlobalSystemMediaTransportControlsSessionManager as Sessions,Storage::Streams::DataReader};
@@ -145,7 +159,7 @@ fn main(){
  unsafe{let key:Vec<u16>="Local\\SayDoDesktopPrototype".encode_utf16().chain(Some(0)).collect();let _handle=CreateMutexW(null_mut(),0,key.as_ptr());if GetLastError()==183{return}}
  fs::create_dir_all(folder()).unwrap();
  if !test(){let marker=folder().join("startup-initialized");if !marker.exists(){if startup(Some(true)).is_ok(){let _=fs::write(marker,"enabled");}}}
- tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready,updates]).setup(|app|{
+ tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready,updates,seek]).setup(|app|{
  let _=cpu_percent();
  let w=app.get_webview_window("main").unwrap();
  let m=w.primary_monitor()?.unwrap();let dpi=m.scale_factor();

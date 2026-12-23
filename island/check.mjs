@@ -61,6 +61,50 @@ try{
  await page.getByLabel('Widgets',{exact:true}).click()
  for(let i=0;i<12;i++){await page.keyboard.press('Escape');await page.waitForTimeout(55);await page.locator('.island').evaluate(e=>e.click());await page.waitForTimeout(65)}
  await page.waitForTimeout(500)
+ // Exercise the real React screens against an isolated Windows bridge fixture.
+ const mock=await browser.newPage({viewport:{width:1130,height:520}})
+ mock.setDefaultTimeout(6500)
+ mock.on('pageerror',e=>errors.push(e.message))
+ await mock.addInitScript(()=>{
+  window.ops=[]
+  const handlers={}
+  let seq=0
+  window.__TAURI_INTERNALS__={
+   metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},
+   transformCallback(fn){handlers[++seq]=fn;return seq},
+   unregisterCallback(){},
+   invoke:async(cmd,p={})=>{
+    if(cmd==='storage')return '{}'
+    if(cmd==='media')return {title:'Sunrise',artist:'North',id:'North1',end:120,pos:5,playing:false}
+    if(cmd==='http')return JSON.stringify([{trackName:'Sunrise',artistName:'North',duration:120,syncedLyrics:'[00:01.00]Light on the horizon\n[00:05.00]Let the morning in\n[00:10.00]Take the long way home'}])
+    if(cmd==='seek')window.ops.push(p.seconds)
+    if(cmd==='updates')return {current:3,number:4,run:10,artifact:20}
+    if(cmd==='system'){
+     window.ops.push(p.op)
+     if(p.op==='stats')return '{"cpu":24,"ram":52}'
+     return ''
+    }
+    if(cmd==='plugin:event|listen')return seq
+    return null
+   }
+  }
+ })
+ await mock.goto('http://localhost:4173')
+ await mock.locator('.compact').click()
+ await mock.getByText('CPU 24%').waitFor()
+ await mock.getByLabel('Home',{exact:true}).click()
+ await mock.locator('.lyric-rail .current').filter({hasText:'Let the morning in'}).waitFor()
+ await mock.waitForTimeout(400)
+ await mock.locator('.island').screenshot({path:'SayDo-Lyrics.png'})
+ await mock.locator('.lyric-rail .current').click()
+ for(const name of ['Previous','Play or pause','Next'])await mock.getByLabel(name,{exact:true}).click()
+ if(!await mock.evaluate(()=>[5,'prev','play','next'].every(key=>window.ops.includes(key))))throw Error('Media actions')
+ await mock.getByLabel('Settings',{exact:true}).click()
+ await mock.locator('.settings-sidebar button').filter({hasText:'System'}).click()
+ await mock.getByText('Check for updates',{exact:true}).click()
+ await mock.getByText('Download ZIP',{exact:true}).click()
+ if(!await mock.evaluate(()=>window.ops.includes('download')))throw Error('Download action')
+ await mock.close()
  if(await page.locator('.card').count()!==4||errors.length)throw Error(errors.join(';')||'cards')
  console.log('Persistence, task completion, focus, navigation and 12 animation reversals passed')
 } finally{await browser.close();server.httpServer.close()}

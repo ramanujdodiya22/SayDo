@@ -1,6 +1,6 @@
 import React,{useState as state,useEffect as effect,useLayoutEffect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {motion,Reorder} from 'motion/react'
+import {motion,Reorder,useDragControls} from 'motion/react'
 import {listen} from '@tauri-apps/api/event'
 import {invoke} from '@tauri-apps/api/core'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
@@ -13,14 +13,43 @@ const date=(n=Date.now())=>new Date(n).toLocaleDateString('en-GB',{day:'numeric'
 const hhmm=n=>new Date(n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
 const pages=['Home','Tray','Widgets','Tools'],icons=[House,Inbox,PanelsTopLeft,LayoutGrid]
 import {position,findLyrics} from './lyrics.mjs'
-function Lyrics({song,still,retry,enabled}){
+const LyricScroll=React.memo(function LyricScroll({lines,idx,still,onSeek}){
+ const rail=useRef<HTMLDivElement>(null)
+ const last=useRef(-1)
+ useLayoutEffect(()=>{
+  const el=rail.current!
+  const active=el.children[Math.max(0,idx)] as HTMLElement
+  const place=()=>{
+   const offset=active.offsetTop+active.offsetHeight/2
+   el.style.transform='translate3d(0,'+(-offset)+'px,0)'
+  }
+  el.style.transition=still||last.current<0||Math.abs(idx-last.current)>1?'none':'transform 490ms cubic-bezier(.2,.82,.24,1)'
+  last.current=idx
+  place()
+  const observer=new ResizeObserver(place)
+  observer.observe(el)
+  return ()=>observer.disconnect()
+ },[idx,lines,still])
+ return <div className="rolling"><div ref={rail} className="lyric-rail">
+  {lines.map(([at,line],i)=><button tabIndex={i===idx?0:-1} key={i} aria-current={i===idx?'true':undefined} className={i===idx?'current':Math.abs(i-idx)===1?'near':''} onClick={()=>onSeek(at)}>{line}</button>)}
+ </div></div>
+})
+const lyricCache=new Map<string,any[]>()
+function Lyrics({song,still,retry,enabled,onSeek}){
  const [lines,setLines]=state<any[]>([]),[label,setLabel]=state(''),[idx,index]=state(-1)
  effect(()=>{
   let cancelled=false
   setLines([]);index(-1)
   if(!song.title||!enabled)return
   setLabel('Finding lyrics…')
+  const key=song.id+'|'+song.end
+  const cached=lyricCache.get(key)
+  if(cached){setLines(cached);setLabel('');return}
   findLyrics(song,http).then(rows=>{
+   if(rows.length&&!cancelled){
+    if(lyricCache.size>=6)lyricCache.delete(lyricCache.keys().next().value)
+    lyricCache.set(key,rows)
+   }
    if(!cancelled){setLines(rows);setLabel(rows.length?'':'No synced lyrics found')}
   }).catch(()=>{if(!cancelled)setLabel('Couldn’t reach LRCLIB')})
   return ()=>{cancelled=true}
@@ -39,7 +68,7 @@ function Lyrics({song,still,retry,enabled}){
   return ()=>clearTimeout(timeout)
  },[lines,song])
  if(!song.title||!enabled||!lines.length)return <div className="lyric-lines"><b>{!song.title?'Play a song':!enabled?'Lyrics are off':label}</b><p>{!song.title?'Open Spotify or YouTube':!enabled?'Enable in Settings → Media':'Synced by LRCLIB'}</p></div>
- return <div className="rolling">{lines.map(([at,line],i)=>Math.abs(i-idx)<=3&&<div key={i} className={idx===i?'current':''} style={{transform:'translateY('+((i-idx)*34)+'px)',opacity:i===idx?1:i===idx+1?.62:0,transition:still?'none':undefined}}>{line}</div>)}</div>
+ return <LyricScroll lines={lines} idx={idx} still={still} onSeek={onSeek}/>
 }
 
 function Updates(){
@@ -63,6 +92,12 @@ function Dots({time}){
  return <circle key={j} cx={i*27+k*5+3} cy={r*5+2} r="1.83" fill="white" opacity={(code&(16>>k))?1:.11}/>
  }))}</svg>
 }
+function Widget({children,k,saveOrder,still}){
+ const drag=useDragControls()
+ return <Reorder.Item value={k} className={'card '+k} dragControls={drag} dragListener={false} whileDrag={{scale:still?1:1.025,zIndex:10}} transition={still?{duration:0}:{type:'spring',stiffness:480,damping:38}} onDragEnd={saveOrder} dragMomentum={false}>
+ <i className="grip" title="Drag to rearrange" onPointerDown={e=>drag.start(e)}/>{children}
+ </Reorder.Item>
+}
 function App(){
  const [startup,setStartup]=state(false)
  effect(()=>{if(native)sys('startup-status').then(v=>setStartup(v==='true')).catch(()=>{})},[])
@@ -70,14 +105,29 @@ function App(){
  const [settingsTab,settingsPage]=state('General'),[stats,stat]=state({cpu:null,ram:null}),[opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Paired':'Pair phone'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Timer','Notepad','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[retry,reloadLyrics]=state(0),[options,update]=state({...prefs}),[message,say]=state(''),[term,searchSettings]=state(''),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[result,translate]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
  const live=useRef<any>({}),box=useRef<HTMLDivElement>(null)
  const list:any[]=Object.values(visible(db)).sort((a:any,b:any)=>(a.dueAt||1e14)-(b.dueAt||1e14)||b.createdAt-a.createdAt)
- const tasks=list.filter(t=>!!t.done===done),events=list.filter(t=>t.dueAt&&!t.done)
+ const tasks=list.filter(t=>!!t.done===done),events=list.filter(t=>t.dueAt&&!t.done&&new Date(t.dueAt).toDateString()===new Date(now).toDateString())
  const remain=timing.end?Math.max(0,Math.ceil((timing.end-now)/1000)):timing.left
  const running=!!timing.end
  const level=options.level||'Balanced',still=level==='Still'||options.motion===false
  const change=(v)=>{Object.assign(prefs,v);update({...prefs});save('desktop',prefs)}
  const go=v=>{open(true);set(v)}
  const reset=(seconds=timing.total,mode=timing.mode)=>timer({mode,total:seconds,left:seconds,end:0})
- const toggle=()=>{clock(Date.now());timer({...timing,left:remain||timing.total,end:running?0:Date.now()+1000*(remain||timing.total)})}
+ const toggle=()=>{
+  const t=Date.now()
+  clock(t)
+  if(timing.mode==='Alarm'&&running){timer({...timing,end:0,left:0,total:0});return}
+  if(timing.mode==='Alarm'&&!running){
+   if(!timing.alarm){say('Choose an alarm time first');setTimeout(()=>say(''),2500);return}
+   const [h,m]=timing.alarm.split(':').map(Number),target=new Date(t)
+   target.setHours(h,m,0,0)
+   if(+target<=t)target.setDate(target.getDate()+1)
+   const seconds=Math.ceil((+target-t)/1000)
+   timer({...timing,left:seconds,total:seconds,end:+target})
+   return
+  }
+  const left=running?Math.max(0,Math.ceil((timing.end-t)/1000)):timing.left||timing.total
+  timer({...timing,left,end:running?0:t+1000*left})
+ }
  function notify(text){
    say(text);log(a=>[text,...a].slice(0,30));setTimeout(()=>say(''),5000)
    try{const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();g.gain.value=.08;g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.7);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.7);o.onended=()=>c.close()}catch{}
@@ -94,7 +144,7 @@ function App(){
  function editor(t=null,event=false){
    form(t||{id:crypto.randomUUID(),title:'',done:false,project:db.project||'',createdAt:Date.now(),recurrence:'none',dueAt:event?Math.ceil((Date.now()+60000)/3600000)*3600000:0});go('Edit task')
  }
- const append=(kind,value)=>collect(a=>[{kind,value},...a.filter(x=>x.value!==value)].slice(0,40))
+ const append=(kind,value)=>collect(a=>[{kind,value,pinned:a.find(x=>x.value===value)?.pinned},...a.filter(x=>x.value!==value)].slice(0,40))
  live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false){clock(Date.now());open(true)}},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
  effect(()=>{
    let exit:any,disposed=false,un:any[]=[]
@@ -104,11 +154,11 @@ function App(){
    if(native){
      listen<boolean>('inside',e=>onInside(e.payload)).then(f=>un.push(f))
      listen<string>('shortcut',e=>live.current.key(e.payload)).then(f=>un.push(f))
-     getCurrentWebview().onDragDropEvent(e=>{if(e.payload.type==='drop'&&prefs.drops!==false){e.payload.paths.forEach(p=>append('Files',p));go('Tray')}}).then(f=>un.push(f))
+     getCurrentWebview().onDragDropEvent(e=>{if(e.payload.type==='drop'&&prefs.drops!==false){e.payload.paths.forEach(p=>append('Files',p));select('All');search('');go('Tray')}}).then(f=>un.push(f))
    }
    let last='',pending=false
    const poll=async()=>{
-     if(!native||pending)return
+     if(!native||pending||!prefs.clipboard)return
      pending=true
      try{
        if(prefs.clipboard){const v=await sys('read');if(prefs.clipboard&&v&&v!==last&&v.length<50000&&!v.includes('SAYDO1:'))append(/^https?:/.test(v)?'Links':/^#[0-9a-f]{6}$/i.test(v)?'Colors':v.includes('\n')?'Code':'Text',v);last=v}
@@ -127,7 +177,7 @@ function App(){
  effect(()=>{prefs.timer=timing;save('desktop',prefs)},[timing])
  const seen=useRef(new Set())
  effect(()=>{
-  if(running&&!remain){notify(timing.mode+' complete');reset()}
+  if(running&&!remain){notify(timing.mode+' complete');reset(timing.mode==='Alarm'?0:timing.total)}
   for(const t of list)if(!t.done)for(const v of t.reminders||[])if(now>=v&&now-v<60000&&!seen.current.has(t.id+v)){seen.current.add(t.id+v);notify(t.title)}
  },[now])
  effect(()=>{
@@ -144,7 +194,7 @@ function App(){
     const next:any=await invoke('media',{known:known.current})
     if(done)return
     known.current=next?.id||''
-    track(old=>next?{...next,sample:performance.now(),art:next.art||(old.id===next.id?old.art:null)}:old.title?{}:old)
+    track(old=>next&&!opened&&old.id===next.id&&old.playing===next.playing?old:next?{...next,sample:performance.now(),art:next.art||(old.id===next.id?old.art:null)}:old.title?{}:old)
    }catch{}finally{if(!done)timeout=setTimeout(readMedia,opened?1000:3000)}
   }
   readMedia()
@@ -155,39 +205,45 @@ function App(){
  const tabs=(a,selected,fn)=><div className="tabs">{a.map(x=><button className={selected===x?'on':''} key={x} onClick={()=>fn(x)}>{x}</button>)}</div>
  function card(k){
   const taskCard=k==='Tasks'
-  return <Reorder.Item key={k} value={k} className={'card '+k} whileDrag={{scale:1.035,zIndex:10}} onDragEnd={()=>{prefs.order=live.current.order;save('desktop',prefs)}} dragMomentum={false}>
-   <i className="grip"/><div className="wave"/><div className="land"/>
+  return <Widget k={k} key={k} still={still} saveOrder={()=>{prefs.order=live.current.order;save('desktop',prefs)}}>
+   <div className="wave"/><div className="land"/>
    {k==='Timer'?<>
-    {tabs(['Focus','Timer','Alarm'],timing.mode,v=>{if(!running)reset(v==='Focus'?1500:300,v)})}
-    <Dots time={fmt(remain)}/><center>{running?'Running':remain!==timing.total?'Paused':'Ready'}</center>
-    <div className="progress"><i style={{width:100*(1-remain/timing.total)+'%'}}/></div>
-    <div className="controls"><button className="start" onClick={toggle}>{running?'Pause':remain===timing.total?'Start':'Resume'}</button><button onClick={()=>reset()}><RotateCcw/></button></div>
-    {timing.mode==='Alarm'?<input type="time" aria-label="Alarm time" onChange={e=>{const d=new Date(),[h,m]=e.target.value.split(':').map(Number);d.setHours(h,m,0,0);if(+d<Date.now())d.setDate(d.getDate()+1);if(isFinite(+d))reset(Math.ceil((+d-Date.now())/1000))}}/>:<div className="presets">{[15,25,45].map(n=><button key={n} className={timing.total===60*n?'on':''} onClick={()=>reset(n*60)}>{n}m</button>)}<button onClick={()=>go('Custom timer')}>Custom</button></div>}
+    {tabs(['Focus','Timer','Alarm'],timing.mode,v=>{if(!running)reset(v==='Focus'?1500:v==='Alarm'?0:300,v);else{say('Pause before changing timer mode');setTimeout(()=>say(''),2000)}})}
+    <Dots time={timing.mode==='Alarm'&&!running?timing.alarm||'00:00':remain>=6000?fmt(remain/60):fmt(remain)}/><center>{running?(remain>=6000?'Hours · Minutes':'Running'):timing.mode==='Alarm'?'Local time':remain!==timing.total?'Paused':'Ready'}</center>
+    <div className="progress"><i style={{width:(timing.total?100*(1-remain/timing.total):0)+'%'}}/></div>
+    <div className="controls"><button className="start" onClick={toggle}>{timing.mode==='Alarm'?(running?'Cancel':'Set alarm'):running?'Pause':remain===timing.total?'Start':'Resume'}</button><button aria-label="Reset timer" onClick={()=>reset(timing.mode==='Alarm'?0:timing.total)}><RotateCcw/></button></div>
+    {timing.mode==='Alarm'?<input type="time" aria-label="Alarm time" disabled={running} value={timing.alarm||''} onChange={e=>timer({...timing,alarm:e.target.value})}/>:<div className="presets">{[15,25,45].map(n=><button key={n} className={timing.total===60*n?'on':''} onClick={()=>reset(n*60)}>{n}m</button>)}<button onClick={()=>go('Custom timer')}>Custom</button></div>}
    </>:<>
     <h2>{taskCard?"Today’s tasks":k}</h2>
-    {taskCard?<>{tabs(['To do','Completed'],done?'Completed':'To do',x=>finish(x==='Completed'))}<div className="scroll">{tasks.length?tasks.map(row):"You’re all caught up."}</div></>:k==='Notepad'?<><small>{date()}</small><textarea aria-label="Quick note" value={note} onChange={e=>{write(e.target.value);prefs.note=e.target.value;save('desktop',prefs)}}/><small>{note.trim()?note.trim().split(/\s+/).length:0} words</small></>:<><small>Today · {new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</small><div className="scroll">{events.length?events.map(t=><button className="event" key={t.id} onClick={()=>editor(t)}>{t.title}<small>{date(t.dueAt)} · {hhmm(t.dueAt)}</small></button>):'No events today.'}</div></>}
+    {taskCard?<>{tabs(['To do','Completed'],done?'Completed':'To do',x=>finish(x==='Completed'))}<div className="scroll" key={String(done)}>{tasks.length?tasks.map(row):"You’re all caught up."}</div></>:k==='Notepad'?<><small>{date()}</small><textarea aria-label="Quick note" value={note} onChange={e=>{write(e.target.value);prefs.note=e.target.value;save('desktop',prefs)}}/><small>{note.trim()?note.trim().split(/\s+/).length:0} words</small></>:<><small>Today · {new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</small><div className="scroll">{events.length?events.map(t=><button className="event" key={t.id} onClick={()=>editor(t)}>{t.title}<small>{date(t.dueAt)} · {hhmm(t.dueAt)}</small></button>):'No events today.'}</div></>}
     {k!=='Notepad'&&<button className="add" onClick={()=>editor(null,!taskCard)}><Plus/>{taskCard?'Add a task…':'Add an event…'}<Clock3/></button>}
    </>}
-  </Reorder.Item>
+  </Widget>
  }
  live.current.order=items
  const today=new Date(now),day=today.getDate(),suffix=day>10&&day<14?'th':({1:'st',2:'nd',3:'rd'}[day%10]||'th')
  const filtered=clips.filter(c=>(filter==='All'||(filter==='Pinned'?c.pinned:filter===c.kind))&&c.value.toLowerCase().includes(query.toLowerCase()))
+ const seekTo=React.useCallback(async seconds=>{
+   try{
+    await invoke('seek',{seconds,id:song.id})
+    track(prev=>prev.id===song.id?{...prev,pos:seconds,sample:performance.now()}:prev)
+   }catch{say('This player does not support seeking');setTimeout(()=>say(''),3000)}
+ },[song.id])
  const elapsed=position(song,performance.now())
  function page(){
   switch(view){
    case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div className="stat-pills"><button className="pair" onClick={()=>go('Pair Windows')}>{db.topic?'Phone sync':'Pair phone'}</button><span>CPU {stats.cpu==null?'…':stats.cpu+'%'}</span><span>RAM {stats.ram==null?'…':stats.ram+'%'}</span></div></div><Reorder.Group axis="x" values={items} onReorder={reorder} className="cards">{items.map(card)}</Reorder.Group></>
-   case 'Home':return <div className="music" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}>
+   case 'Home':return <div className={"music "+(song.playing?"playing":"paused")} style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}>
     <section className="media-left">
-      <div className="song"><div className="cover">{!song.art&&<Music/>}</div><div className="song-details"><h1>{song.title||'No media playing'}</h1><p>{song.artist||'Artist name'}</p></div><div className="equalizer"><i/><i/><i/><i/><i/></div></div>
-      <div className="seek"><small>{fmt(elapsed)}</small><div className="progress"><i style={{width:Math.min(100,(elapsed)*100/(song.end||1))+'%'}}/></div><small>{fmt(song.end||0)}</small></div>
+      <div className="song"><div key={song.id} className="cover">{!song.art&&<Music/>}</div><div className="song-details"><h1>{song.title||'No media playing'}</h1><p>{song.artist||''}</p></div><div className="equalizer"><i/><i/><i/><i/><i/></div></div>
+      <div className="seek"><small>{fmt(elapsed)}</small><button className="progress" aria-label="Seek in song" disabled={!song.end} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();seekTo(song.end*Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)))}}><i style={{width:Math.min(100,elapsed*100/(song.end||1))+'%'}}/></button><small>{fmt(song.end||0)}</small></div>
       <div className="media-controls"><button title="Open clipboard" onClick={()=>go('Tray')}><Inbox/></button><div>{[SkipBack,song.playing?Pause:Play,SkipForward].map((Icon,i)=><button key={i} aria-label={["Previous","Play or pause","Next"][i]} onClick={()=>sys(['prev','play','next'][i])}><Icon/></button>)}</div><span style={{width:36}}/></div>
     </section>
-    <aside className="media-right">{options.widget==='Clock'?<h1>{hhmm(now)}</h1>:options.widget==='Focus'?<Dots time={fmt(remain)}/>:options.widget==='Calendar'?<h1>{date()}</h1>:<Lyrics song={song} still={still} retry={retry} enabled={options.autoLyrics!==false}/>}
-      <div className="media-actions"><button title="Reload lyrics" disabled={!song.title||options.autoLyrics===false} onClick={()=>{change({widget:'Lyrics'});reloadLyrics(x=>x+1)}}><RefreshCw/></button><button title="Customise Home" onClick={()=>go('Customise')}><LayoutGrid/></button></div>
+    <aside className="media-right">{options.widget==='Clock'?<h1>{hhmm(now)}</h1>:options.widget==='Focus'?<Dots time={fmt(remain)}/>:options.widget==='Calendar'?<h1>{date()}</h1>:<Lyrics key={song.id} onSeek={seekTo} song={song} still={still} retry={retry} enabled={options.autoLyrics!==false}/>}
+      <div className="media-actions"><button title="Reload lyrics" disabled={!song.title||options.autoLyrics===false} onClick={()=>{lyricCache.delete(song.id+'|'+song.end);change({widget:'Lyrics'});reloadLyrics(x=>x+1)}}><RefreshCw/></button><button title="Customise Home" onClick={()=>go('Customise')}><LayoutGrid/></button></div>
     </aside></div>
-   case 'Customise':return <div className="customise-home"><div className="customise-music"><div className="cover" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}><Music/></div><div><h2>{song.title||'No media playing'}</h2><small>{song.artist||'Artist name'}</small></div></div><div className="widget-choice"><div><h2>Customise</h2><small>Select a widget</small></div>{[['Focus',Timer],['Calendar',CalendarDays],['Clock',Clock3],['Lyrics',Music]].map(([name,I]:any)=><button key={name} className={options.widget===name?'selected':''} onClick={()=>change({widget:name})}><I/><small>{name}</small></button>)}<button className="done-choice" onClick={()=>go('Home')}>✓ Done</button></div></div>
-   case 'Tray':return <div className="tray-page"><div className="tray-head"><div className="tray-search"><Search/><input placeholder="Search" value={query} onChange={e=>search(e.target.value)}/></div><button disabled={!clips.length} onClick={()=>collect(a=>a.filter(c=>c.pinned))}>Clear unpinned</button></div><div className="tray-filters">{['All','Pinned','Links','Text','Code','Colors','Files'].map(t=><button key={t} className={filter===t?'selected':''} onClick={()=>select(t)}>{t} <span>{t==='All'?clips.length:t==='Pinned'?clips.filter(x=>x.pinned).length:clips.filter(x=>x.kind===t).length}</span></button>)}</div><div className="clips tray-board">{filtered.length?filtered.map(c=><div className="clip-tile" key={c.value}><button className="clip-preview" onClick={()=>sys('copy',c.value)}><b>{c.kind}</b><span>{c.value.slice(0,170)}</span><small>{c.kind==='Files'?'File path':c.kind} · Copy</small></button><div className="clip-actions"><button title="Pin" onClick={()=>collect(a=>a.map(x=>x.value===c.value?{...x,pinned:!x.pinned}:x))}>{c.pinned?'★':'☆'}</button><button title="Delete" onClick={()=>collect(a=>a.filter(x=>x.value!==c.value))}><X/></button></div></div>):<div className="tray-empty"><Folder/><h2>{clips.length?'No matching items':options.drops===false?'File drops are off':'Drop files here'}</h2><small>{options.clipboard?'Copied text appears here':'Turn on clipboard history in Settings'}</small></div>}</div></div>
+   case 'Customise':return <div className="customise-home"><div className="customise-music"><div className="cover" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}><Music/></div><div><h2>{song.title||'No media playing'}</h2><small>{song.artist||''}</small></div></div><div className="widget-choice"><div><h2>Customise</h2><small>Select a widget</small></div>{[['Focus',Timer],['Calendar',CalendarDays],['Clock',Clock3],['Lyrics',Music]].map(([name,I]:any)=><button key={name} className={options.widget===name?'selected':''} onClick={()=>change({widget:name})}><I/><small>{name}</small></button>)}<button className="done-choice" onClick={()=>go('Home')}>✓ Done</button></div></div>
+   case 'Tray':return <div className="tray-page"><div className="tray-head"><div className="tray-search"><Search/><input placeholder="Search" value={query} onChange={e=>search(e.target.value)}/></div><button disabled={!clips.length} onClick={()=>collect(a=>a.filter(c=>c.pinned))}>Clear unpinned</button></div><div className="tray-filters">{['All','Pinned','Links','Text','Code','Colors','Files'].map(t=><button key={t} className={filter===t?'selected':''} onClick={()=>select(t)}>{t} <span>{t==='All'?clips.length:t==='Pinned'?clips.filter(x=>x.pinned).length:clips.filter(x=>x.kind===t).length}</span></button>)}</div><div className="clips tray-board">{filtered.length?filtered.map(c=><div className="clip-tile" key={c.value}><button className="clip-preview" onClick={async()=>{try{await sys('copy',c.value);say('Copied')}catch{say('Copy failed')}setTimeout(()=>say(''),1400)}}><b>{c.kind}</b><span>{c.value.slice(0,170)}</span><small>{c.kind==='Files'?'File path':c.kind} · Copy</small></button><div className="clip-actions"><button title="Pin" onClick={()=>collect(a=>a.map(x=>x.value===c.value?{...x,pinned:!x.pinned}:x))}>{c.pinned?'★':'☆'}</button><button title="Delete" onClick={()=>collect(a=>a.filter(x=>x.value!==c.value))}><X/></button></div></div>):<div className="tray-empty"><Folder/><h2>{clips.length?'No matching items':options.drops===false?'File drops are off':'Drop files here'}</h2><small>{options.clipboard?'Copied text appears here':'Turn on clipboard history in Settings'}</small></div>}</div></div>
    case 'Tools':return <div className="utilities"><button onClick={()=>go('Notifications')}><Bell/> Notifications</button><button onClick={()=>go('Translation')}><Languages/> Translation</button></div>
 
    case 'Notifications':return <section><h1>Notifications</h1>{alerts.map((v,i)=><p key={i}>{v}</p>)}<button onClick={()=>sys('notifications')}>Windows notifications</button></section>
@@ -214,8 +270,8 @@ function App(){
   }
  }
  return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message||song.title?'compact live':'compact'))+' motion-'+(still?'Still':level)+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{duration:level==='Light'?.13:level==='Best'?.28:.22,ease:[.22,.82,.25,1]}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>{if(!opened){clock(Date.now());open(true)}}}>
- {opened&&<header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>go('Settings')}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>}
- <motion.div key={opened?view:'collapsed'} className="island-content" initial={{opacity:0}} animate={{opacity:1}} transition={{duration:still?0:.1,delay:still?0:opened?.04:.09}}>
+ {opened&&<header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>{searchSettings('');go('Settings')}}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>}
+ <motion.div key={opened?view:'collapsed'} className="island-content" initial={{opacity:0,y:opened&&!still?4:0}} animate={{opacity:1,y:0}} transition={{duration:still?0:opened?.16:.11,delay:still?0:opened?.025:.09}}>
  {opened?<>{page()}</>:<div className="mini">{running||message||song.title?<>{running?<Timer/>:<PanelsTopLeft/>}<b>{message||(running?fmt(remain):song.title)}</b><small>{hhmm(now)}</small></>:<time>{new Date(now).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\u202f/g,' ')}</time>}</div>}
  </motion.div></motion.div>
 }

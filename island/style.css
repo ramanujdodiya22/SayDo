@@ -183,10 +183,50 @@ header nav button{padding:4px 6px;height:25px}
 .view-Pair-Windows.expanded{width:min(590px,96vw)}
 .view-Pair-Windows form input:first-of-type{width:62%}
 .view-Pair-Windows [role=status]{color:#ffcc7d}
-.rolling{position:relative;overflow:hidden;height:100px;margin-top:20px;text-align:left;mask-image:linear-gradient(transparent,#000 26%,#000 88%,transparent)}
-.rolling>div{position:absolute;top:29px;left:0;right:0;font:400 14px/16px 'Segoe UI',sans-serif;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;transition:transform .38s cubic-bezier(.22,.8,.25,1),opacity .32s}
-.rolling .current{font-weight:600;color:white}
 .island.compact .island-content{height:100%;overflow:hidden;border-radius:inherit}
 .island.motion-Still *{animation:none!important;transition:none!important}
 .island.motion-Light .equalizer i{animation:none}
 .island.motion-Light .music:before{filter:none}
+/* Media and motion */
+.music{height:208px;align-items:stretch}
+.music .media-left{width:55%;align-self:center}
+.music .media-right{width:45%;padding:0 10px 0 20px}
+.music .song-details p{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.music .media-actions{z-index:1}
+.music .media-actions button{width:28px;height:27px;display:grid;place-items:center}
+.music .media-actions button:hover{background:#ffffff25}
+.music .rolling{position:relative;height:155px;margin-top:19px;overflow:clip;mask-image:linear-gradient(transparent,#000 27%,#000 73%,transparent)}
+.lyric-rail{position:absolute;top:50%;left:0;right:0}
+.lyric-rail button{display:block;width:100%;white-space:normal;word-break:normal;overflow-wrap:anywhere;font:650 19px/1.22 'Segoe UI',sans-serif;letter-spacing:-.42px;text-align:left;padding:6px 0;color:white;opacity:.22;transform:scale(.91);transform-origin:left center;transition:opacity .36s,transform .42s cubic-bezier(.2,.84,.25,1),filter .28s;border-radius:6px}
+.lyric-rail button.near{opacity:.46}
+.lyric-rail button.current{transform:scale(1);opacity:1}
+.lyric-rail button:hover{background:none;opacity:.88}
+.motion-Best .lyric-rail button:not(.current):not(:hover){filter:blur(.75px)}
+.motion-Light .lyric-rail{transition-duration:.18s!important}
+.music.paused .equalizer i{animation:none;height:4px;background:#767683}
+.music .media-controls>button svg{fill:none}
+.media-left .seek button.progress{padding:0;overflow:visible;position:relative}
+.media-left .seek button.progress:before{content:"";position:absolute;inset:-8px 0}
+.media-left .seek button.progress i{border-radius:6px;transition:width .35s linear}
+.media-left .seek button.progress:hover{background:#ffffff4f}
+.media-controls button[aria-label="Play or pause"]{background:#ffffff12;width:42px;height:42px;display:grid;place-items:center;border-radius:50%}
+.media-controls button[aria-label="Play or pause"]:hover{background:#ffffff28}
+@keyframes appear{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@keyframes cover-in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
+.song .cover{animation:cover-in .28s ease-out}
+.settings-paper,.Tasks .scroll,.clip-tile,.row,.event{animation:appear .16s ease-out}
+.card{cursor:default}
+.card .grip{top:1px;height:18px;cursor:grab;touch-action:none;background:transparent;opacity:.85}
+.grip:before{content:"";position:absolute;top:6px;left:0;width:100%;height:4px;border-radius:10px;background:#ffffff66;transition:background .15s,transform .15s}
+.grip:hover:before{transform:scaleX(1.2);background:#ffffffb3}
+.grip:active{cursor:grabbing}
+header button,button{transition:background .14s,transform .14s,color .16s}
+header button:active,.tabs button:active,.controls button:active{transform:scale(.95)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #86bcff;outline-offset:-2px}
+.settings-paper button:focus-visible{outline-color:#1757aa}
+.island.motion-Still *,.island.motion-Still *:before,.island.motion-Still *:after{animation:none!important;transition:none!important}
+@media(max-width:760px){
+ .music{height:190px}.music .media-left{width:49%;padding-right:10px}.music .media-right{padding-left:10px}
+ .lyric-rail button{font-size:16px}.media-controls>div{gap:8px}.media-controls button{padding:4px}
+ .song-details h1{font-size:18px}.song-details p{font-size:13px}.song .cover{height:48px;width:48px}
+}
