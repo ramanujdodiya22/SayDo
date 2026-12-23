@@ -4,6 +4,21 @@ use serde_json::{Value,json};
 use std::{ptr::null_mut,fs,path::PathBuf,sync::atomic::{AtomicI32,Ordering},time::Duration};
 use windows_sys::Win32::{Security::Cryptography::*,UI::{WindowsAndMessaging::*,Input::KeyboardAndMouse::*},Foundation::*,System::{Power::*,Threading::*},Storage::FileSystem::*};
 use base64::{Engine,engine::general_purpose::STANDARD};
+fn cpu_percent()->Option<u64>{
+ static LAST:std::sync::Mutex<Option<(u64,u64)>>=std::sync::Mutex::new(None);
+ let mut prev=LAST.lock().ok()?;
+ let mut idle=FILETIME{dwHighDateTime:0,dwLowDateTime:0};
+ let mut kernel=idle;
+ let mut user=idle;
+ if unsafe{GetSystemTimes(&mut idle,&mut kernel,&mut user)}==0{return None}
+ let ticks=|t:FILETIME|((t.dwHighDateTime as u64)<<32) | t.dwLowDateTime as u64;
+ let total=ticks(kernel)+ticks(user);
+ let idle=ticks(idle);
+ let (old_total,old_idle)=prev.replace((total,idle))?;
+ let elapsed=total.checked_sub(old_total)?;
+ if elapsed==0{return None}
+ Some((100*elapsed.saturating_sub(idle.saturating_sub(old_idle))+elapsed/2)/elapsed)
+}
 fn test()->bool{std::env::args().any(|s|s=="--smoke-test")}
 fn folder()->PathBuf{PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join(if test(){"SayDoTest"}else{"SayDoDesktop"})}
 fn dp(mut data:Vec<u8>,seal:bool)->Result<Vec<u8>,String>{
@@ -61,10 +76,8 @@ fn startup(action:Option<bool>)->Result<bool,String>{
 fn system(op:String,value:Option<String>)->Result<String,String>{
  match op.as_str(){
  "startup-status"|"startup-on"|"startup-off"=>{let action=match op.as_str(){"startup-on"=>Some(true),"startup-off"=>Some(false),_=>None};return startup(action).map(|v|v.to_string())},
- "agent"=>return Ok(fs::read_to_string(folder().join("agent.json")).unwrap_or_default()),
- "stats"=>unsafe{use windows_sys::Win32::System::SystemInformation::*;let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;let _=GlobalMemoryStatusEx(&mut m);return Ok(json!({"cpu":"--","ram":m.dwMemoryLoad}).to_string())},
+ "stats"=>unsafe{use windows_sys::Win32::System::SystemInformation::*;let mut m:MEMORYSTATUSEX=std::mem::zeroed();m.dwLength=std::mem::size_of::<MEMORYSTATUSEX>() as u32;let _=GlobalMemoryStatusEx(&mut m);return Ok(json!({"cpu":cpu_percent(),"ram":m.dwMemoryLoad}).to_string())},
  "read"|"copy"=>{let mut c=arboard::Clipboard::new().map_err(|e|e.to_string())?;if op=="read"{return Ok(c.get_text().unwrap_or_default())}c.set_text(value.unwrap_or_default()).map_err(|e|e.to_string())?},
- "camera"|"audio"=>{use std::os::windows::process::CommandExt;std::process::Command::new("explorer.exe").arg(if op=="camera"{"microsoft.windows.camera:"}else{"ms-settings:apps-volume"}).creation_flags(0x08000000).spawn().map_err(|e|e.to_string())?;},
  "play"|"prev"|"next"|"notifications"=>unsafe{let k=match op.as_str(){"play"=>179,"prev"=>177,"next"=>176,_=>78};if k==78{keybd_event(91,0,0,0)}keybd_event(k,0,0,0);keybd_event(k,0,2,0);if k==78{keybd_event(91,0,2,0)}},
  "quit"=>std::process::exit(0),
  "bell"=>{},
@@ -72,16 +85,26 @@ fn system(op:String,value:Option<String>)->Result<String,String>{
  }Ok(String::new())
 }
 #[tauri::command]
-async fn media()->Option<Value>{
- tauri::async_runtime::spawn_blocking(||{
+async fn media(known:Option<String>)->Option<Value>{
+ tauri::async_runtime::spawn_blocking(move||{
  use windows::{Media::Control::GlobalSystemMediaTransportControlsSessionManager as Sessions,Storage::Streams::DataReader};
  let s=Sessions::RequestAsync().ok()?.get().ok()?.GetCurrentSession().ok()?;
  let p=s.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
  let t=s.GetTimelineProperties().ok()?;
- let image=(||{let r=p.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;let n=r.Size().ok()?;if n>1500000{return None}
+ let title=p.Title().ok()?.to_string();
+ let artist=p.Artist().ok()?.to_string();
+ let id=format!("{title}\n{artist}");
+ let image=if known.as_deref()==Some(id.as_str()){None}else{(||{let r=p.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;let n=r.Size().ok()?;if n>1500000{return None}
  let stream=r.GetInputStreamAt(0).ok()?;let reader=DataReader::CreateDataReader(&stream).ok()?;
  let mut bytes=vec![0;reader.LoadAsync(n as u32).ok()?.get().ok()? as usize];reader.ReadBytes(&mut bytes).ok()?;Some(STANDARD.encode(bytes))})();
- Some(json!({"title":p.Title().ok()?.to_string(),"artist":p.Artist().ok()?.to_string(),"art":image,"pos":t.Position().ok()?.Duration/10000000,"end":t.EndTime().ok()?.Duration/10000000,"playing":s.GetPlaybackInfo().ok()?.PlaybackStatus().ok()?.0==4}))
+ let playing=s.GetPlaybackInfo().ok()?.PlaybackStatus().ok()?.0==4;
+ let updated=t.LastUpdatedTime().ok()?.UniversalTime;
+ let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
+ let age=(now-(updated as f64/1e7-11644473600.)).max(0.);
+ let duration=t.EndTime().ok()?.Duration as f64/1e7;
+ let base=t.Position().ok()?.Duration as f64/1e7;
+ let position=base+if playing && updated>0 && base+age<=duration+1.{age}else{0.};
+ Some(json!({"id":id,"title":title,"artist":artist,"art":image,"pos":position,"end":duration,"playing":playing}))
  }).await.ok().flatten()
 }
 static WIDTH:AtomicI32=AtomicI32::new(240);
@@ -95,6 +118,7 @@ fn main(){
  fs::create_dir_all(folder()).unwrap();
  if !test(){let marker=folder().join("startup-initialized");if !marker.exists(){if startup(Some(true)).is_ok(){let _=fs::write(marker,"enabled");}}}
  tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready]).setup(|app|{
+ let _=cpu_percent();
  let w=app.get_webview_window("main").unwrap();
  let m=w.primary_monitor()?.unwrap();let dpi=m.scale_factor();
  let width=(1130f64.min(m.size().width as f64/dpi)).floor();
@@ -136,3 +160,4 @@ fn main(){
  Ok(())
  }).run(tauri::generate_context!()).expect("SayDo");
 }
+
