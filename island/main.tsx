@@ -5,7 +5,7 @@ import {listen} from '@tauri-apps/api/event'
 import {invoke} from '@tauri-apps/api/core'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
 import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,ListMusic,Pin,Bell,Languages,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
-import {native,read,save,visible,edit,sync,pair,sys,http} from './data'
+import {native,read,save,visible,edit,sync,connect,disconnect,conflicts,sys,http} from './data'
 import './style.css'
 let db:any,prefs:any,busy=false,locked=false
 const pad=n=>String(n).padStart(2,'0'),fmt=n=>pad(Math.floor(n/60))+':'+pad(Math.floor(n%60))
@@ -98,11 +98,58 @@ function Widget({children,k,saveOrder,still}){
  <i className="grip" title="Drag to rearrange" onPointerDown={e=>drag.start(e)}/>{children}
  </Reorder.Item>
 }
+function PhoneSync({status,check,replace,resolve}){
+ const [mode,setMode]=state('main'),[error,fail]=state('')
+ const linked=!!db.topic
+ const pending=Object.keys(db.pending).length
+ const blocked=linked&&db.ready?conflicts(db):[]
+ const stamp=t=>t?new Date(t).toLocaleString():'None recorded'
+ const begin=async e=>{
+  e.preventDefault()
+  if(busy)return
+  try{
+   const next=connect(db,String(new FormData(e.currentTarget).get('code')))
+   if(await replace(next)){setMode('main');fail('');check()}else fail('Save failed. Pairing unchanged.')
+  }catch(err){fail(err.message==='Use a personal invite'?'Use a personal invite to keep local tasks private.':'Invalid invite')}
+ }
+ const cancel=()=>{fail('');setMode('main')}
+ if(!linked||mode==='connect')return <form className="phone" onSubmit={begin}>
+  <h1>{linked?'Reconnect phone':'Connect phone'}</h1>
+  <p>On Android, tap your initials → Pair Windows → Continue → Copy invite code. Transfer it privately to this PC.</p>
+  <input autoFocus aria-label="Private invite" type="password" autoComplete="off" name="code" placeholder="Paste SAYDO1 invite" required/>
+  <button className="primary" disabled={busy}>Pair and sync</button>
+  {linked&&<button type="button" onClick={cancel}>Cancel</button>}
+  {!!Object.keys(visible(db)).length&&<label><input type="checkbox" required/> Share local tasks and pending edits with this list. Only use an invite you trust.</label>}
+  <p role="status">{error||(!linked&&status.startsWith('Save failed')?status:'')}</p>
+ </form>
+ return <section className="phone">
+  <h1>Phone sync</h1>
+  <div className="sync-line"><b>{db.ready?'Linked':'Invite saved'}</b><span role="status">{status}</span></div>
+  <div className="sync-line">Last successful sync <time>{stamp(db.lastSync)}</time></div>
+  <div className="sync-line">Last phone data received <time>{stamp(db.lastReceived)}</time></div>
+  <p>{pending?pending+' local change'+(pending===1?'':'s')+' waiting. ':''}{db.ready?'Sync checks the relay. Phone delivery is not confirmed.':'Keep Android open. Waiting for a full phone copy.'}</p>
+  {mode==='disconnect'?<><p>Stop syncing and remove the saved invite from this PC? Tasks and pending edits stay here. You’ll need an invite to reconnect.</p>
+  <button disabled={busy} onClick={async()=>{if(await replace(disconnect(db)))cancel()}}>Confirm disconnect</button><button onClick={cancel}>Cancel</button></>:<>
+  <button disabled={busy} className="primary" onClick={()=>check()}>Sync now</button>
+  <button disabled={busy} onClick={()=>check(true)}>Request fresh phone copy</button>
+  <button disabled={busy} onClick={()=>setMode('connect')}>Reconnect phone</button>
+  <button disabled={busy} onClick={()=>setMode('disconnect')}>Disconnect</button>
+  {blocked.length>0&&<div className="conflicts"><p>Both copies changed. Choose which version to keep for each task.</p>
+   {blocked.map(k=><div className="choice" key={k}>
+    <div>Windows · {db.pending[k].value.title} ({db.pending[k].value.done?'done':'open'})</div>
+    <div>Phone · {db.tasks[k]?db.tasks[k].title+(db.tasks[k].done?' (done)':' (open)'):'Deleted'}</div>
+    <button disabled={busy} onClick={()=>resolve(k,true)}>Keep Windows</button>
+    <button disabled={busy} onClick={()=>resolve(k,false)}>Use phone</button>
+   </div>)}</div>}
+  </>}
+ </section>
+}
+
 function App(){
  const [startup,setStartup]=state(false)
  effect(()=>{if(native)sys('startup-status').then(v=>setStartup(v==='true')).catch(()=>{})},[])
  async function changeStartup(){try{setStartup((await sys(startup?'startup-off':'startup-on'))==='true')}catch{say('Could not change Windows startup')}}
- const [settingsTab,settingsPage]=state('General'),[stats,stat]=state({cpu:null,ram:null}),[opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Paired':'Pair phone'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Timer','Notepad','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[retry,reloadLyrics]=state(0),[options,update]=state({...prefs}),[message,say]=state(''),[term,searchSettings]=state(''),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[result,translate]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
+ const [settingsTab,settingsPage]=state('General'),[stats,stat]=state({cpu:null,ram:null}),[opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Linked':'Disconnected'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Timer','Notepad','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[retry,reloadLyrics]=state(0),[options,update]=state({...prefs}),[message,say]=state(''),[term,searchSettings]=state(''),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[result,translate]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
  const live=useRef<any>({}),box=useRef<HTMLDivElement>(null)
  const list:any[]=Object.values(visible(db)).sort((a:any,b:any)=>(a.dueAt||1e14)-(b.dueAt||1e14)||b.createdAt-a.createdAt)
  const tasks=list.filter(t=>!!t.done===done),events=list.filter(t=>t.dueAt&&!t.done&&new Date(t.dueAt).toDateString()===new Date(now).toDateString())
@@ -132,12 +179,41 @@ function App(){
    say(text);log(a=>[text,...a].slice(0,30));setTimeout(()=>say(''),5000)
    try{const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();g.gain.value=.08;g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.7);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.7);o.onended=()=>c.close()}catch{}
  }
- async function check(){
+ async function replace(next){
+  if(busy)return false
+  busy=true;locked=true;info('Saving…')
+  try{
+   await save('state',next)
+   db=next;info(db.topic?'Invite saved':'Disconnected');return true
+  }catch{info('Save failed. Pairing unchanged.');return false}
+  finally{busy=false;locked=false;refresh(n=>n+1)}
+ }
+ async function resolve(k,local){
+  if(busy||!db.pending[k])return
+  const next=structuredClone(db)
+  if(local)next.pending[k].base=next.tasks[k]??null
+  else delete next.pending[k]
+  if(await replace(next))check()
+ }
+ async function check(fresh=false){
    if(!db.topic||busy)return
-   busy=true;info('Checking…')
-   try{info(await sync(db));await save('state',db);refresh(n=>n+1)}catch{info('Offline · retry')}finally{busy=false}
+   busy=true;info('Syncing…')
+   if(fresh){db.want=true;db.ready=false}
+   try{
+    let result
+    try{result=await sync(db)}
+    catch(err){
+     const name=err?.name
+     result=name==='OperationError'||name==='InvalidCharacterError'?'Cannot read sync data. Check your invite and reconnect.':
+       name==='SyntaxError'?'Unexpected relay response. Request a fresh copy.':'Cannot reach ntfy.sh. Check your connection and retry.'
+    }
+    await save('state',db)
+    info(result)
+   }catch{info('Save failed. Check available disk space.')}
+   finally{busy=false;locked=false;refresh(n=>n+1)}
  }
  function commit(t){
+   if(locked)return notify("Saving connection. Try again in a moment.")
    if(t.recurrence&&t.recurrence!=='none')return notify('Edit recurring tasks on Android')
    edit(db,{...t,changedAt:Date.now()});save('state',db);refresh(n=>n+1);form(null);check()
  }
@@ -232,7 +308,7 @@ function App(){
  const elapsed=position(song,performance.now())
  function page(){
   switch(view){
-   case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div className="stat-pills"><button className="pair" onClick={()=>go('Pair Windows')}>{db.topic?'Phone sync':'Pair phone'}</button><span>CPU {stats.cpu==null?'…':stats.cpu+'%'}</span><span>RAM {stats.ram==null?'…':stats.ram+'%'}</span></div></div><Reorder.Group axis="x" values={items} onReorder={reorder} className="cards">{items.map(card)}</Reorder.Group></>
+   case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div className="stat-pills"><button className="pair" onClick={()=>go('Pair Windows')}>{db.topic?'Phone sync':'Connect phone'}</button><span>CPU {stats.cpu==null?'…':stats.cpu+'%'}</span><span>RAM {stats.ram==null?'…':stats.ram+'%'}</span></div></div><Reorder.Group axis="x" values={items} onReorder={reorder} className="cards">{items.map(card)}</Reorder.Group></>
    case 'Home':return <div className={"music "+(song.playing?"playing":"paused")} style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}>
     <section className="media-left">
       <div className="song"><div key={song.id} className="cover">{!song.art&&<Music/>}</div><div className="song-details"><h1>{song.title||'No media playing'}</h1><p>{song.artist||''}</p></div><div className="equalizer"><i/><i/><i/><i/><i/></div></div>
@@ -250,7 +326,7 @@ function App(){
    case 'Translation':return <form onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{translate(JSON.parse(await http('https://api.mymemory.translated.net/get?'+new URLSearchParams(f as any))).responseData.translatedText)}catch{translate('Translation unavailable')}}}><input name="q" placeholder="Type to translate" required/><input aria-label="Languages" name="langpair" defaultValue="en|fr"/><button>Translate via MyMemory</button><p>{result}</p></form>
    case 'Edit task':return <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(!String(f.get('title')).trim())return;const when=e.currentTarget.querySelector('input[type=datetime-local]') as HTMLInputElement;const dueAt=when.value===when.defaultValue?task.dueAt:Date.parse(when.value)||0;commit({...task,title:String(f.get('title')).trim(),dueAt,...(dueAt===task.dueAt?{}:{allDay:false,reminders:dueAt?[dueAt]:[]})});go('Widgets')}}><h1>{task.title?'Edit task':'New task'}</h1><input autoFocus name="title" placeholder="What needs doing?" required defaultValue={task.title}/><input type="datetime-local" name="when" defaultValue={task.dueAt?new Date(task.dueAt-new Date(task.dueAt).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/><button>Save</button><small>Changing the time sets one reminder at the deadline.</small></form>
    case 'Custom timer':return <form onSubmit={e=>{e.preventDefault();reset(Number(new FormData(e.currentTarget).get('minutes'))*60);go('Widgets')}}><input type="number" min="1" max="1440" name="minutes" required placeholder="Minutes"/><button>Set timer</button></form>
-   case 'Pair Windows':return db.topic?<section><h1>Phone sync</h1><p role="status">{status}</p><p>Keep SayDo open on Android while syncing.</p><button onClick={check}>Refresh</button><button onClick={()=>{db.want=true;db.ready=false;check()}}>Request fresh phone copy</button></section>:<form onSubmit={e=>{e.preventDefault();try{const s=pair(String(new FormData(e.currentTarget).get('code')));if(s.project&&Object.keys(db.tasks).length){info('Use a personal invite');return}Object.values(db.tasks).forEach(t=>edit(s,t));db=s;save('state',db);check();}catch{info('Invalid invite')}}}><h1>Pair phone</h1><p>In SayDo on Android, tap your initials → Pair Windows → Continue → Copy invite code.</p><p>Transfer it privately to this PC. Keep SayDo open on your phone until tasks appear. Local tasks will be shared.</p><p role="status">{status==='Pair phone'?'':status}</p><input autoFocus autoComplete="off" type="password" name="code" placeholder="Private invite" required/><button>Pair and sync</button></form>
+   case 'Pair Windows':return <PhoneSync status={status} check={check} replace={replace} resolve={resolve}/>
    case 'Settings':return <div className="settings-scene">
      <div className="settings-sidebar"><div className="settings-search"><Search/><input aria-label="Search settings" placeholder="Search settings" value={term} onChange={e=>searchSettings(e.target.value)}/></div>{[['General','⚙'],['Appearance','✦'],['Behavior','▦'],['Media','♫'],['Spotlight & tools','⌕'],['Shortcuts','▤'],['System','⚒'],['Account','♟']].filter(([name])=>(name+' '+topics[name]).toLowerCase().includes(term.trim().toLowerCase())).map(([name,mark])=><button key={name} className={settingsTab===name?'selected':''} onClick={()=>{settingsPage(name);searchSettings('')}}><span>{mark}</span>{name}</button>)}</div>
      <div className="settings-main"><div className="settings-sky"><h1>{settingsTab}</h1><div className="settings-cloud">☁</div></div>
@@ -262,7 +338,7 @@ function App(){
        {settingsTab==='Spotlight & tools'?<><small>Tools</small><div className="setting-line"><div><b>Clipboard shelf</b><p>Local text, links, colours and dropped file paths.</p></div><button onClick={()=>go('Tray')}>Open tray</button></div><div className="setting-line"><div><b>Translation</b><p>Via MyMemory when requested.</p></div><button onClick={()=>go('Translation')}>Translate</button></div></>:null}
        {settingsTab==='Shortcuts'?<><small>Keyboard shortcuts</small>{[['Ctrl + Alt + Space','Add a task'],['Ctrl + Alt + N','Next track'],['Ctrl + Alt + T','Timer'],['Escape','Collapse island']].map(([k,v])=><div className="setting-line" key={k}><b>{v}</b><code>{k}</code></div>)}</>:null}
        {settingsTab==='System'?<><Updates/><small>Startup</small><div className="setting-line"><div><b>Start with Windows</b><p>Open SayDo when you sign in.</p></div><button aria-label="Start with Windows" role="switch" aria-checked={startup} className={'toggle '+(startup?'enabled':'')} onClick={changeStartup}/></div><small>Resources</small><div className="setting-line"><div><b>RAM usage</b><p>Overall system memory in use.</p></div><span>{stats.ram==null?"…":stats.ram+"%"}</span></div><div className="setting-line"><div><b>Local encryption</b><p>Windows DPAPI protects saved tasks.</p></div><span>Enabled</span></div></>:null}
-       {settingsTab==='Account'?<><small>SayDo sync</small><div className="setting-line"><div><b>Android pairing</b><p>{status}</p></div><button onClick={()=>go('Pair Windows')}>Manage</button></div></>:null}
+       {settingsTab==='Account'?<><small>SayDo sync</small><div className="setting-line"><div><b>Android pairing</b><p>{status}</p></div><button onClick={()=>go('Pair Windows')}>{db.topic?'Manage':'Connect phone'}</button></div></>:null}
        </div>
        <div className="settings-footer"><span>Changes save automatically</span><button className="settings-save" onClick={()=>go('Widgets')}>Done</button></div>
      </div>

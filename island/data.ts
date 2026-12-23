@@ -15,7 +15,7 @@ const raw=(v:string)=>Uint8Array.from(atob(v.replace(/-/g,'+').replace(/_/g,'/')
 const b64=(a:Uint8Array)=>{let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
 export function pair(code:string){
  const m=code.match(/SAYDO1:(mine|project):(sd[a-z0-9]{30}):([A-Za-z0-9_-]{43}):[A-Za-z0-9_-]*:([A-Za-z0-9_-]+):/)
- if(!m||((m[1]==='mine')!==(m[4]==='-')))throw Error('Invalid invite')
+ if(!m||raw(m[3]).length!==32||((m[1]==='mine')!==(m[4]==='-')))throw Error('Invalid invite')
  return {topic:m[2],key:m[3],device:crypto.randomUUID(),project:m[4]==='-'?'':m[4],pending:{},tasks:{},seen:[],since:0,ready:false,want:true}
 }
 export const visible=s=>({...s.tasks,...Object.fromEntries(Object.entries(s.pending).map(([k,v]:any)=>[k,v.value]))})
@@ -36,7 +36,7 @@ export async function sync(s){
  }
  const start=Math.floor(Date.now()/1000)
  if(s.since&&start-s.since>39600){s.want=true;s.ready=false;s.since=0}
- if(s.want){await send({type:'want'});s.want=false}
+ if(s.want||(!s.ready&&start-(s.requested||0)>=60)){await send({type:'want'});s.want=false;s.requested=start}
  const events=await http(api+'/json?poll=1&since='+(s.since?s.since-2:'2m'))
  for(const line of events.trim().split('\n').filter(Boolean)){
   const e=JSON.parse(line)
@@ -47,6 +47,7 @@ export async function sync(s){
   const msg=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12))))
   s.seen=[...s.seen.slice(-1999),e.id]
   if(msg.from===s.device||!['full','ops'].includes(msg.type))continue
+  s.lastReceived=Date.now()
   if(msg.type==='full'){s.tasks={};s.ready=true}
   for(const [k,t] of Object.entries(msg.ops) as any){
    if(!k.startsWith('t:'))continue
@@ -66,5 +67,32 @@ export async function sync(s){
   if(s.pending[k]===p)delete s.pending[k]
   else if(s.pending[k])s.pending[k].base=p.value
  }
- return Object.keys(s.pending).length?'Changes pending':'Checked '+new Date().toLocaleTimeString()
+ if(Object.keys(s.pending).length)return 'Changes pending'
+ s.lastSync=Date.now()
+ return 'Up to date'
+}
+
+
+export function conflicts(s){
+ return Object.keys(s.pending).filter(k=>canon(s.tasks[k])!==canon(s.pending[k].base)&&canon(s.tasks[k])!==canon(s.pending[k].value))
+}
+export function disconnect(s){
+ // Keep the common baseline and unsent edits, never the relay key.
+ return {tasks:visible(s),pending:{},project:s.project,offline:{topic:s.topic,base:s.tasks,pending:s.pending}}
+}
+export function connect(s,code){
+ const next=pair(code)
+ const prior=s.topic?disconnect(s):s
+ const previous=prior.offline
+ const local=Object.entries(visible(prior))
+ if(previous?.topic===next.topic){
+  if(next.project!==prior.project)throw Error('List mismatch')
+  next.tasks=previous.base
+  next.pending=previous.pending
+  for(const [k,t] of local)if(canon(t)!==canon(next.pending[k]?.value??next.tasks[k]))edit(next,t)
+ }else{
+  if(next.project&&local.length)throw Error('Use a personal invite')
+  for(const [,t] of local)edit(next,t)
+ }
+ return next
 }
