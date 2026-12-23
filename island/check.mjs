@@ -94,7 +94,14 @@ try{
  await mock.getByText('CPU 24%').waitFor()
  await mock.getByLabel('Home',{exact:true}).click()
  await mock.locator('.lyric-rail .current').filter({hasText:'Let the morning in'}).waitFor()
- await mock.waitForTimeout(400)
+ await mock.waitForTimeout(650)
+ const geometry=await mock.evaluate(()=>{
+  const rect=s=>document.querySelector(s).getBoundingClientRect()
+  const panel=rect('.island')
+  return [panel.width,panel.height,rect('.media-right').left-panel.left,rect('.cover').top-panel.top]
+ })
+ console.log('Music geometry',geometry)
+ if(geometry.some((v,i)=>Math.abs(v-[940,238,596,45][i])>3))throw Error('Music layout changed')
  await mock.locator('.island').screenshot({path:'SayDo-Lyrics.png'})
  await mock.locator('.lyric-rail .current').click()
  for(const name of ['Previous','Play or pause','Next'])await mock.getByLabel(name,{exact:true}).click()

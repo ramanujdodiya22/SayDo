@@ -230,3 +230,50 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
  .lyric-rail button{font-size:16px}.media-controls>div{gap:8px}.media-controls button{padding:4px}
  .song-details h1{font-size:18px}.song-details p{font-size:13px}.song .cover{height:48px;width:48px}
 }
+/* Player dimensions from the 1280 x 514 recording. */
+.view-Home.expanded{padding:0 14px 12px;border-radius:0 0 36px 36px}
+.view-Home .music{height:189px;padding:8px 0 7px}
+.view-Home .music .media-left{width:63.8%;padding:0 15px 0 12px;align-self:stretch}
+.view-Home .music .media-right{padding:0 19px;isolation:isolate}
+.view-Home .media-right:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--art) center/cover;opacity:.17;mask-image:radial-gradient(ellipse at 62% 67%,black 10%,transparent 76%)}
+.view-Home .music:before{inset:10% 46% -25% -7%;filter:blur(40px) brightness(.45);mask-image:radial-gradient(ellipse at 40% 55%,#000 5%,transparent 72%)}
+.view-Home.motion-Light .music:before{display:none}
+.view-Home .song{height:81px;gap:15px}
+.view-Home .cover{width:81px;height:81px;border-radius:16px}
+.view-Home .song-details h1{font:600 30px/1.12 Georgia,serif;letter-spacing:-.7px;transform-origin:left;transform:scaleX(.76);width:131%}
+.song-details{overflow:hidden}
+.view-Home .song-details p{font:400 18px/1.3 'Segoe UI',sans-serif;margin:4px 0 0}
+.view-Home .media-left .seek{margin:15px 0 10px;gap:12px;height:18px}
+.view-Home .media-left .seek small{font-size:14px;color:#94b5c0}
+.view-Home .media-left .seek button.progress{height:7px}
+.view-Home .media-controls>div{gap:26px}
+.view-Home .media-controls button[aria-label="Play or pause"]{background:transparent}
+.view-Home .media-controls button:hover{background:#ffffff20}
+.view-Home .media-controls>button{padding:0;width:25px}
+.view-Home .media-controls>button svg{width:25px;height:25px}
+.view-Home .music .rolling{height:130px;margin-top:4px;mask-image:linear-gradient(transparent,#000 27%,#000 88%,transparent)}
+.view-Home .lyric-rail{top:50%}
+.view-Home .lyric-rail button{margin:0;background:none;border-radius:0;line-height:1.22;font-size:18px;font-weight:400;padding:6px 0;letter-spacing:-.35px;opacity:0;pointer-events:none;transform:scale(.84);transition:opacity .27s ease,transform .34s cubic-bezier(.22,.8,.28,1)}
+.view-Home .lyric-rail button.current{opacity:1;transform:scale(1);pointer-events:auto}
+.view-Home .lyric-rail button.upcoming{opacity:.55;pointer-events:auto}
+.view-Home .lyric-rail button.upcoming:hover{opacity:.88}
+.view-Home .media-actions{top:4px;right:10px}
+.view-Home .media-actions button{margin:0}
+.view-Home .media-actions button[title="Reload lyrics"]{opacity:0;transition:opacity .15s}
+.media-right:hover .media-actions button[title="Reload lyrics"],.media-actions button[title="Reload lyrics"]:focus-visible{opacity:1}
+.view-Home .music:after{content:"";pointer-events:none;position:absolute;inset:0 -14px -12px;z-index:-2;background:linear-gradient(transparent 50%,#07101f)}
+.island.compact.media-mini{width:min(292px,95vw);height:44px}
+.media-mini .mini{padding:0 12px;gap:12px}
+.media-mini .mini b{font-size:14px;text-align:left}
+.media-mini img{width:27px;height:27px;border-radius:6px;object-fit:cover}
+.media-mini .equalizer{gap:2px}
+.media-mini .equalizer i{width:2px}
+@media(max-width:760px){
+ .view-Home .music .media-left{width:53%;padding:0 12px 0 0}
+ .view-Home .music .media-right{padding:0 9px}
+ .view-Home .song-details h1{font-size:22px}
+ .view-Home .song-details p{font-size:14px}
+ .view-Home .cover{width:48px;height:48px}
+ .view-Home .media-controls>div{gap:9px}
+ .view-Home .lyric-rail button{font-size:16px}
+}

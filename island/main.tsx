@@ -4,7 +4,7 @@ import {motion,Reorder,useDragControls} from 'motion/react'
 import {listen} from '@tauri-apps/api/event'
 import {invoke} from '@tauri-apps/api/core'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
-import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,Pin,Bell,Languages,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
+import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,ListMusic,Pin,Bell,Languages,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
 import {native,read,save,visible,edit,sync,pair,sys,http} from './data'
 import './style.css'
 let db:any,prefs:any,busy=false,locked=false
@@ -20,10 +20,10 @@ const LyricScroll=React.memo(function LyricScroll({lines,idx,still,onSeek}){
   const el=rail.current!
   const active=el.children[Math.max(0,idx)] as HTMLElement
   const place=()=>{
-   const offset=active.offsetTop+active.offsetHeight/2
+   const offset=active.offsetTop+active.offsetHeight/2-Math.min(19,Math.max(0,62-active.offsetHeight/2))
    el.style.transform='translate3d(0,'+(-offset)+'px,0)'
   }
-  el.style.transition=still||last.current<0||Math.abs(idx-last.current)>1?'none':'transform 490ms cubic-bezier(.2,.82,.24,1)'
+  el.style.transition=still||last.current<0||Math.abs(idx-last.current)>1?'none':'transform 350ms cubic-bezier(.2,.82,.24,1)'
   last.current=idx
   place()
   const observer=new ResizeObserver(place)
@@ -31,7 +31,7 @@ const LyricScroll=React.memo(function LyricScroll({lines,idx,still,onSeek}){
   return ()=>observer.disconnect()
  },[idx,lines,still])
  return <div className="rolling"><div ref={rail} className="lyric-rail">
-  {lines.map(([at,line],i)=><button tabIndex={i===idx?0:-1} key={i} aria-current={i===idx?'true':undefined} className={i===idx?'current':Math.abs(i-idx)===1?'near':''} onClick={()=>onSeek(at)}>{line}</button>)}
+  {lines.map(([at,line],i)=><button tabIndex={i===idx?0:-1} key={i} aria-current={i===idx?'true':undefined} className={i===idx?'current':i===idx+1?'upcoming':''} onClick={()=>onSeek(at)}>{line}</button>)}
  </div></div>
 })
 const lyricCache=new Map<string,any[]>()
@@ -236,8 +236,8 @@ function App(){
    case 'Home':return <div className={"music "+(song.playing?"playing":"paused")} style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}>
     <section className="media-left">
       <div className="song"><div key={song.id} className="cover">{!song.art&&<Music/>}</div><div className="song-details"><h1>{song.title||'No media playing'}</h1><p>{song.artist||''}</p></div><div className="equalizer"><i/><i/><i/><i/><i/></div></div>
-      <div className="seek"><small>{fmt(elapsed)}</small><button className="progress" aria-label="Seek in song" disabled={!song.end} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();seekTo(song.end*Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)))}}><i style={{width:Math.min(100,elapsed*100/(song.end||1))+'%'}}/></button><small>{fmt(song.end||0)}</small></div>
-      <div className="media-controls"><button title="Open clipboard" onClick={()=>go('Tray')}><Inbox/></button><div>{[SkipBack,song.playing?Pause:Play,SkipForward].map((Icon,i)=><button key={i} aria-label={["Previous","Play or pause","Next"][i]} onClick={()=>sys(['prev','play','next'][i])}><Icon/></button>)}</div><span style={{width:36}}/></div>
+      <div className="seek"><small>{fmt(elapsed).replace(/^0/,"")}</small><button className="progress" aria-label="Seek in song" disabled={!song.end} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();seekTo(song.end*Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)))}}><i style={{width:Math.min(100,elapsed*100/(song.end||1))+'%'}}/></button><small>{fmt(song.end||0).replace(/^0/,"")}</small></div>
+      <div className="media-controls"><button title="Open clipboard" onClick={()=>go('Tray')}><ListMusic/></button><div>{[SkipBack,song.playing?Pause:Play,SkipForward].map((Icon,i)=><button key={i} aria-label={["Previous","Play or pause","Next"][i]} onClick={()=>sys(['prev','play','next'][i])}><Icon/></button>)}</div><span style={{width:36}}/></div>
     </section>
     <aside className="media-right">{options.widget==='Clock'?<h1>{hhmm(now)}</h1>:options.widget==='Focus'?<Dots time={fmt(remain)}/>:options.widget==='Calendar'?<h1>{date()}</h1>:<Lyrics key={song.id} onSeek={seekTo} song={song} still={still} retry={retry} enabled={options.autoLyrics!==false}/>}
       <div className="media-actions"><button title="Reload lyrics" disabled={!song.title||options.autoLyrics===false} onClick={()=>{lyricCache.delete(song.id+'|'+song.end);change({widget:'Lyrics'});reloadLyrics(x=>x+1)}}><RefreshCw/></button><button title="Customise Home" onClick={()=>go('Customise')}><LayoutGrid/></button></div>
@@ -269,10 +269,10 @@ function App(){
      </div>
   }
  }
- return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message||song.title?'compact live':'compact'))+' motion-'+(still?'Still':level)+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{duration:level==='Light'?.13:level==='Best'?.28:.22,ease:[.22,.82,.25,1]}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>{if(!opened){clock(Date.now());open(true)}}}>
+ return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message?'compact live':song.title?'compact live media-mini':'compact'))+' motion-'+(still?'Still':level)+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{duration:level==='Light'?.13:opened?.39:.22,ease:opened?[.18,.55,.23,1.08]:[.22,.82,.25,1]}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>{if(!opened){clock(Date.now());open(true)}}}>
  {opened&&<header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>{searchSettings('');go('Settings')}}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>}
  <motion.div key={opened?view:'collapsed'} className="island-content" initial={{opacity:0,y:opened&&!still?4:0}} animate={{opacity:1,y:0}} transition={{duration:still?0:opened?.16:.11,delay:still?0:opened?.025:.09}}>
- {opened?<>{page()}</>:<div className="mini">{running||message||song.title?<>{running?<Timer/>:<PanelsTopLeft/>}<b>{message||(running?fmt(remain):song.title)}</b><small>{hhmm(now)}</small></>:<time>{new Date(now).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\u202f/g,' ')}</time>}</div>}
+ {opened?<>{page()}</>:<div className="mini">{song.title&&!running&&!message?<>{song.art?<img alt="" src={'data:image/jpeg;base64,'+song.art}/>:<Music/>}<b>{song.title}</b>{song.playing?<div className="equalizer"><i/><i/><i/><i/><i/></div>:<Pause/>}</>:running||message?<>{running?<Timer/>:<PanelsTopLeft/>}<b>{message||(running?fmt(remain):song.title)}</b><small>{hhmm(now)}</small></>:<time>{new Date(now).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\u202f/g,' ')}</time>}</div>}
  </motion.div></motion.div>
 }
 async function boot(){
