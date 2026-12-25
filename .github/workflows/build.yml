@@ -2,7 +2,7 @@ name: Build SayDo APK
 
 on:
   push:
-    branches-ignore: [windows-preview]
+    branches-ignore: [windows-preview, windows-native-rust]
   workflow_dispatch:
 
 permissions:
