@@ -1,52 +1,36 @@
-name: Restore accidental Windows APK publications to draft
+name: Verify public updater after Windows release cleanup
 on:
   push:
     branches: [windows-native-rust]
     paths: ['.github/workflows/native-apk-cleanup.yml']
 permissions:
-  actions: read
-  contents: write
+  contents: read
 jobs:
-  restore:
-    if: github.repository == 'ramanujdodiya22/SayDo' && github.event.before == '7441d8e00cf45c2994ddf3f948cb862cf7815d00'
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/github-script@v7
         with:
           script: |
-            const repo = context.repo
-            const jobs = [
-              [73,51836188815,'7f9f6bb373fa6962c1e6e4c45cabae206d744e70'],
-              [74,51836379911,'26dc61cf0c4974c1c93fd85a42d07cffbbb01ba3'],
-              [75,51836449209,'045432b6476064cb18ec0b813ba9d4810d934e12'],
-              [76,51836861145,'84c512d104d10fde4e56e55dd8cb192d94266498'],
-              [77,51837151033,'b879e31be798be2914ed7e70a20240f1b3902839']
-            ]
-            for (const [n,id,sha] of jobs) {
-              const tag='build-'+n
-              const run=async()=> (await github.rest.actions.getWorkflowRun({...repo,run_id:id})).data
-              let r=await run()
-              if (r.head_branch!=='windows-native-rust'||r.head_sha!==sha||r.event!=='push'||r.run_number!==n||r.workflow_id!==434851624){
-                core.warning('Skipped unmatched run '+id);continue
-              }
-              for(let i=0;r.status!=='completed'&&i<30;i++){await new Promise(ok=>setTimeout(ok,10000));r=await run()}
-              if(r.conclusion!=='success'){core.warning('No successful run '+id);continue}
-              const list=(await github.rest.actions.listJobsForWorkflowRun({...repo,run_id:id})).data.jobs
-              if(!list.some(j=>j.steps.some(s=>s.name==='Publish APK'&&s.conclusion==='success'))){core.warning('No publication '+tag);continue}
-              const {data:rel}=await github.rest.repos.getReleaseByTag({...repo,tag})
-              const at=Date.parse(rel.published_at)
-              if(rel.draft||rel.tag_name!==tag||rel.name!=='SayDo build '+n||rel.author.login!=='github-actions[bot]'||
-                 rel.assets.length!==1||rel.assets[0].name!=='SayDo.apk'||!Number.isFinite(at)||at<Date.parse(r.created_at)-5000||at>Date.parse(r.updated_at)+5000){
-                core.warning('Release evidence mismatch '+tag);continue
-              }
-              const args={...repo,release_id:rel.id}
-              await github.rest.repos.updateRelease({...args,draft:true})
-              const {data:v}=await github.rest.repos.getRelease(args)
-              if(!v.draft||v.tag_name!==tag||v.assets[0].id!==rel.assets[0].id)throw Error('Verification failed '+tag)
-              await github.rest.git.getRef({...repo,ref:'tags/'+tag})
-              core.info('Verified draft '+tag+' for '+id+' with original tag and asset '+v.assets[0].id)
+            const repo=context.repo
+            const first=73
+            const ids=[942368486,942370339,942376796,942390036,942405260]
+            for(let i=0;i<10;i++){
+              const url='https://api.github.com/repos/ramanujdodiya22/SayDo/releases/latest'
+              const resp=await fetch(url,{headers:{'Cache-Control':'no-cache','User-Agent':'SayDo-Windows-Verification'}})
+              if(!resp.ok)throw Error('Public releases response '+resp.status)
+              const latest=await resp.json()
+              core.info('Public Android updater sees '+latest.tag_name+', draft='+latest.draft)
+              if(!latest.draft&&!ids.some((_,idx)=>latest.tag_name==='build-'+(first+idx)))break
+              if(i===9)throw Error('Draft release still returned')
+              await new Promise(ok=>setTimeout(ok,15000))
             }
-            const latest=(await github.rest.repos.getLatestRelease(repo)).data.tag_name
-            core.info('Latest published release '+latest)
-            if(jobs.some(([n])=>'build-'+n===latest)) core.setFailed('Unexpected release still visible')
+            const publicList=await fetch('https://api.github.com/repos/ramanujdodiya22/SayDo/releases?per_page=50',{headers:{'User-Agent':'SayDo-Windows-Verification'}})
+            if(!publicList.ok)throw Error('Cannot inspect public releases')
+            const list=await publicList.json()
+            for(const [idx,id] of ids.entries()){
+              const tag='build-'+(first+idx)
+              if(list.some(r=>r.tag_name===tag||r.assets.some(a=>a.id===id)))throw Error('Still public '+tag)
+              await github.rest.git.getRef({...repo,ref:'tags/'+tag})
+              core.info(tag+' hidden from public releases, tag retained')
+            }
