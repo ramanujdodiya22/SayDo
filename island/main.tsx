@@ -4,14 +4,16 @@ import {motion,Reorder,useDragControls} from 'motion/react'
 import {listen} from '@tauri-apps/api/event'
 import {invoke} from '@tauri-apps/api/core'
 import {getCurrentWebview} from '@tauri-apps/api/webview'
-import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,ListMusic,Pin,Bell,Languages,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
+import {House,Inbox,PanelsTopLeft,LayoutGrid,Settings,Plus,Clock3,RotateCcw,Pause,Play,SkipBack,SkipForward,Music,ListMusic,Pin,Bell,Calculator as Calc,Check,Search,X,ChevronLeft,Clipboard,Folder,RefreshCw,NotebookPen,Timer,CalendarDays} from 'lucide-react'
 import {native,read,save,visible,edit,sync,connect,disconnect,conflicts,sys,http} from './data'
 import './style.css'
+import {Library,Calculator} from './Library'
+import {capture} from './tools.mjs'
 let db:any,prefs:any,busy=false,locked=false
 const pad=n=>String(n).padStart(2,'0'),fmt=n=>pad(Math.floor(n/60))+':'+pad(Math.floor(n%60))
 const date=(n=Date.now())=>new Date(n).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})
 const hhmm=n=>new Date(n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
-const pages=['Home','Tray','Widgets','Tools'],icons=[House,Inbox,PanelsTopLeft,LayoutGrid]
+const pages=['Home','Tray','Widgets','Library','Tools'],icons=[House,Inbox,PanelsTopLeft,NotebookPen,LayoutGrid]
 import {position,findLyrics} from './lyrics.mjs'
 const LyricScroll=React.memo(function LyricScroll({lines,idx,still,onSeek}){
  const rail=useRef<HTMLDivElement>(null)
@@ -77,13 +79,13 @@ function Updates(){
   show({text:'Checking…'})
   try{
    const r:any=await invoke('updates')
-   show({...r,text:r.number?'Build '+r.number+' available. Sign in to GitHub to download.':'Up to date · Build '+r.current})
+   show({...r,text:r.number?'Build '+r.number+' available. Quit SayDo before opening setup.':'Up to date · Build '+r.current})
   }catch{show({text:'Could not check GitHub. Try again.'})}
  }
  return <div className="setting-line"><div><b>Windows preview</b><p>{result.text||'Updates from windows-preview'}</p></div>
- {result.artifact?<button onClick={()=>sys('download',result.run+'/'+result.artifact).catch(()=>show({text:'Could not open GitHub'}))}>Download ZIP</button>:<button disabled={result.text==='Checking…'} onClick={checkBuild}>Check for updates</button>}</div>
+ {result.artifact?<button onClick={()=>sys('download',result.run+'/'+result.artifact).catch(()=>show({text:'Could not open GitHub'}))}>Download setup</button>:<button disabled={result.text==='Checking…'} onClick={checkBuild}>Check for updates</button>}</div>
 }
-const topics={'General':'hover clipboard pin','Appearance':'motion performance balanced still','Behavior':'escape drag files','Media':'lyrics music synced','Spotlight & tools':'translation shelf tray notifications','Shortcuts':'keyboard','System':'cpu ram startup windows updates','Account':'android phone pair sync'}
+const topics={'General':'hover clipboard pin','Appearance':'motion performance balanced still','Behavior':'escape drag files','Media':'lyrics music synced','Spotlight & tools':'calculator shelf tray notifications','Shortcuts':'keyboard','System':'cpu ram startup windows updates','Account':'android phone pair sync'}
 
 const digits=['0e11111111110e','040c040404040e','0e11010204081f','1e01010e01011e','02060a121f0202','1f10101e01011e','0e10101e11110e','1f010204080808','0e11110e11110e','0e11110f01010e']
 function Dots({time}){
@@ -110,7 +112,7 @@ function PhoneSync({status,check,replace,resolve}){
   try{
    const next=connect(db,String(new FormData(e.currentTarget).get('code')))
    if(await replace(next)){setMode('main');fail('');check()}else fail('Save failed. Pairing unchanged.')
-  }catch(err){fail(err.message==='Use a personal invite'?'Use a personal invite to keep local tasks private.':'Invalid invite')}
+  }catch(err){fail(err.message==='Different library'?'Reconnect the original library to protect your local records.':err.message==='Use a personal invite'?'Use a personal invite to keep local tasks private.':'Invalid invite')}
  }
  const cancel=()=>{fail('');setMode('main')}
  if(!linked||mode==='connect')return <form className="phone" onSubmit={begin}>
@@ -119,25 +121,25 @@ function PhoneSync({status,check,replace,resolve}){
   <input autoFocus aria-label="Private invite" type="password" autoComplete="off" name="code" placeholder="Paste SAYDO1 invite" required/>
   <button className="primary" disabled={busy}>Pair and sync</button>
   {linked&&<button type="button" onClick={cancel}>Cancel</button>}
-  {!!Object.keys(visible(db)).length&&<label><input type="checkbox" required/> Share local tasks and pending edits with this list. Only use an invite you trust.</label>}
+  {!!Object.keys(visible(db)).length&&<label><input type="checkbox" required/> Share local tasks, notes, bookmarks and pending edits with this list. Only use an invite you trust.</label>}
   <p role="status">{error||(!linked&&status.startsWith('Save failed')?status:'')}</p>
  </form>
  return <section className="phone">
   <h1>Phone sync</h1>
   <div className="sync-line"><b>{db.ready?'Linked':'Invite saved'}</b><span role="status">{status}</span></div>
-  <div className="sync-line">Last successful sync <time>{stamp(db.lastSync)}</time></div>
+  <div className="sync-line">Last relay check <time>{stamp(db.lastSync)}</time></div>
   <div className="sync-line">Last phone data received <time>{stamp(db.lastReceived)}</time></div>
   <p>{pending?pending+' local change'+(pending===1?'':'s')+' waiting. ':''}{db.ready?'Sync checks the relay. Phone delivery is not confirmed.':'Keep Android open. Waiting for a full phone copy.'}</p>
-  {mode==='disconnect'?<><p>Stop syncing and remove the saved invite from this PC? Tasks and pending edits stay here. You’ll need an invite to reconnect.</p>
+  {mode==='disconnect'?<><p>Stop syncing and remove the saved invite from this PC? Records and pending edits stay here. You’ll need an invite to reconnect.</p>
   <button disabled={busy} onClick={async()=>{if(await replace(disconnect(db)))cancel()}}>Confirm disconnect</button><button onClick={cancel}>Cancel</button></>:<>
   <button disabled={busy} className="primary" onClick={()=>check()}>Sync now</button>
   <button disabled={busy} onClick={()=>check(true)}>Request fresh phone copy</button>
   <button disabled={busy} onClick={()=>setMode('connect')}>Reconnect phone</button>
   <button disabled={busy} onClick={()=>setMode('disconnect')}>Disconnect</button>
-  {blocked.length>0&&<div className="conflicts"><p>Both copies changed. Choose which version to keep for each task.</p>
+  {blocked.length>0&&<div className="conflicts"><p>Review each change before sending it again or accepting the phone copy.</p>
    {blocked.map(k=><div className="choice" key={k}>
-    <div>Windows · {db.pending[k].value.title} ({db.pending[k].value.done?'done':'open'})</div>
-    <div>Phone · {db.tasks[k]?db.tasks[k].title+(db.tasks[k].done?' (done)':' (open)'):'Deleted'}</div>
+    <div>Windows · {db.pending[k].value.title||db.pending[k].value.intention} {db.pending[k].value.url} {db.pending[k].value.body} ({db.pending[k].value.done?'done':'open'})</div>
+    <div>Phone · {db.tasks[k]?[db.tasks[k].title,db.tasks[k].url,db.tasks[k].body,db.tasks[k].intention,db.tasks[k].done?'Done':''].join(' '):'Deleted'}</div>
     <button disabled={busy} onClick={()=>resolve(k,true)}>Keep Windows</button>
     <button disabled={busy} onClick={()=>resolve(k,false)}>Use phone</button>
    </div>)}</div>}
@@ -146,17 +148,21 @@ function PhoneSync({status,check,replace,resolve}){
 }
 
 function App(){
+ const [monitors,displays]=state(0)
+ effect(()=>{if(native){import('@tauri-apps/api/window').then(api=>api.availableMonitors()).then(ms=>displays(ms.length)).catch(()=>{})}},[])
  const [startup,setStartup]=state(false)
  effect(()=>{if(native)sys('startup-status').then(v=>setStartup(v==='true')).catch(()=>{})},[])
  async function changeStartup(){try{setStartup((await sys(startup?'startup-off':'startup-on'))==='true')}catch{say('Could not change Windows startup')}}
- const [settingsTab,settingsPage]=state('General'),[stats,stat]=state({cpu:null,ram:null}),[opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Linked':'Disconnected'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Timer','Notepad','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[retry,reloadLyrics]=state(0),[options,update]=state({...prefs}),[message,say]=state(''),[term,searchSettings]=state(''),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[result,translate]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
+ const [settingsTab,settingsPage]=state('General'),[stats,stat]=state({cpu:null,ram:null}),[opened,open]=state(!native),[view,set]=state('Widgets'),[now,clock]=state(Date.now()),[status,info]=state(db.topic?'Linked':'Disconnected'),[done,finish]=state(false),[task,form]=state<any>(null),[note,write]=state(prefs.note||''),[items,reorder]=state(prefs.order||['Tasks','Timer','Notepad','Events']),[clips,collect]=state<any[]>([]),[filter,select]=state('All'),[query,search]=state(''),[song,track]=state<any>({}),[retry,reloadLyrics]=state(0),[options,update]=state({...prefs}),[message,say]=state(''),[term,searchSettings]=state(''),[timing,timer]=state(prefs.timer||{mode:'Focus',total:1500,left:1500,end:0}),[draftTitle,titleChange]=state(''),[alertTask,remind]=state<any>(null),[battery,power]=state(''),[count,refresh]=state(0),[pinned,pin]=state(false),[alerts,log]=state<string[]>([])
  const live=useRef<any>({}),box=useRef<HTMLDivElement>(null)
- const list:any[]=Object.values(visible(db)).sort((a:any,b:any)=>(a.dueAt||1e14)-(b.dueAt||1e14)||b.createdAt-a.createdAt)
+ const records=React.useMemo(()=>visible(db),[count,status])
+ const list:any[]=React.useMemo(()=>Object.entries(records).filter(([k])=>k.startsWith('t:')).map(([,t])=>t).sort((a:any,b:any)=>(a.dueAt||1e14)-(b.dueAt||1e14)||b.createdAt-a.createdAt),[records])
  const tasks=list.filter(t=>!!t.done===done),events=list.filter(t=>t.dueAt&&!t.done&&new Date(t.dueAt).toDateString()===new Date(now).toDateString())
  const remain=timing.end?Math.max(0,Math.ceil((timing.end-now)/1000)):timing.left
  const running=!!timing.end
  const level=options.level||'Balanced',still=level==='Still'||options.motion===false
  const change=(v)=>{Object.assign(prefs,v);update({...prefs});save('desktop',prefs)}
+ effect(()=>{if(native){sys('display',String(options.display||0));sys('fullscreen',options.fullscreen===false?'off':'on')}},[options.display,options.fullscreen])
  const go=v=>{open(true);set(v)}
  const reset=(seconds=timing.total,mode=timing.mode)=>timer({mode,total:seconds,left:seconds,end:0})
  const toggle=()=>{
@@ -191,7 +197,7 @@ function App(){
  async function resolve(k,local){
   if(busy||!db.pending[k])return
   const next=structuredClone(db)
-  if(local)next.pending[k].base=next.tasks[k]??null
+  if(local)next.pending[k]={value:next.pending[k].value,base:next.tasks[k]??null}
   else delete next.pending[k]
   if(await replace(next))check()
  }
@@ -212,19 +218,25 @@ function App(){
    }catch{info('Save failed. Check available disk space.')}
    finally{busy=false;locked=false;refresh(n=>n+1)}
  }
+ function storeRecord(t,kind){
+  if(locked||db.project&&kind!=='t')return false
+  edit(db,t,kind);refresh(n=>n+1)
+  save('state',db).then(()=>check(),()=>info('Save failed'))
+  return true
+ }
  function commit(t){
    if(locked)return notify("Saving connection. Try again in a moment.")
    if(t.recurrence&&t.recurrence!=='none')return notify('Edit recurring tasks on Android')
-   edit(db,{...t,changedAt:Date.now()});save('state',db);refresh(n=>n+1);form(null);check()
+   storeRecord({...t,changedAt:Date.now()},'t');form(null)
  }
  function editor(t=null,event=false){
-   form(t||{id:crypto.randomUUID(),title:'',done:false,project:db.project||'',createdAt:Date.now(),recurrence:'none',dueAt:event?Math.ceil((Date.now()+60000)/3600000)*3600000:0});go('Edit task')
+   titleChange(t?.title||'');form(t||{id:crypto.randomUUID(),title:'',done:false,project:db.project||'',createdAt:Date.now(),recurrence:'none',dueAt:event?Math.ceil((Date.now()+60000)/3600000)*3600000:0});go('Edit task')
  }
  const append=(kind,value)=>collect(a=>[{kind,value,pinned:a.find(x=>x.value===value)?.pinned},...a.filter(x=>x.value!==value)].slice(0,40))
- live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false){clock(Date.now());open(true)}},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
+ live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false){clock(Date.now());if(!live.current.opened&&prefs.landing)set(prefs.landing);open(true)}},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
  effect(()=>{
    let exit:any,disposed=false,un:any[]=[]
-   const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},0)}
+   const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!document.querySelector('.reader form')&&!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},0)}
    const key=e=>{if(e.key==='Escape'&&prefs.escape!==false){(document.activeElement as any)?.blur();pin(false);open(false)}}
    window.addEventListener('keydown',key)
    if(native){
@@ -242,19 +254,29 @@ function App(){
 
      }catch{}finally{pending=false}
    }
-   const gather=async()=>{if(native&&live.current.opened&&['Widgets','Settings'].includes(live.current.view)){try{stat(JSON.parse(await sys('stats')))}catch{}}}
+   const gather=async()=>{if(native&&(prefs.stats!==false||live.current.view==='Settings')&&live.current.opened&&['Widgets','Settings'].includes(live.current.view)){try{stat(JSON.parse(await sys('stats')))}catch{}}}
 
+   const charge=async()=>{if(native)try{power(await sys('battery'))}catch{}}
+   charge()
+   const batteryPoll=setInterval(charge,60000)
    const d=setInterval(gather,3500)
    const a=setInterval(()=>{const t=Date.now();if(live.current.opened||prefs.timer?.end||Math.floor(t/10000)!==Math.floor((t-1000)/10000))clock(t)},1000),b=setInterval(()=>live.current.check(),30000),c=setInterval(poll,2000)
    poll();check()
-   return ()=>{disposed=true;[a,b,c,d].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
+   return ()=>{disposed=true;[a,b,c,d,batteryPoll].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
  },[])
  useLayoutEffect(()=>{if(native&&box.current){const el=box.current;const updateBounds=()=>{invoke('bounds',{w:el.offsetWidth+(el.classList.contains('compact')?26:0),h:el.offsetHeight}).catch(console.error)};const o=new ResizeObserver(updateBounds);o.observe(el);updateBounds();return()=>o.disconnect()}},[opened,view,running,message,song.title])
  effect(()=>{prefs.timer=timing;save('desktop',prefs)},[timing])
  const seen=useRef(new Set())
  effect(()=>{
-  if(running&&!remain){notify(timing.mode+' complete');reset(timing.mode==='Alarm'?0:timing.total)}
-  for(const t of list)if(!t.done)for(const v of t.reminders||[])if(now>=v&&now-v<60000&&!seen.current.has(t.id+v)){seen.current.add(t.id+v);notify(t.title)}
+  if(running&&!remain){
+   notify(timing.mode+' complete')
+   if(timing.taskId){
+    if(!db.project)storeRecord({id:timing.session,start:timing.started,seconds:timing.total,topic:'',kind:'pomo',taskId:timing.taskId,intention:timing.title,note:''},'fs')
+    timer({...timing,end:0,left:0,finished:true})
+   }else reset(timing.mode==='Alarm'?0:timing.total)
+  }
+  if(prefs.snooze?.at<=now){const t=list.find(t=>t.id===prefs.snooze.id);change({snooze:null});if(t&&!t.done){remind(t);notify(t.title)}}
+  for(const t of list)if(!t.done)for(const v of t.reminders||[])if(now>=v&&now-v<60000&&!seen.current.has(t.id+v)){seen.current.add(t.id+v);remind(t);notify(t.title)}
  },[now])
  effect(()=>{
   if(!native||!opened||!['Widgets','Settings'].includes(view))return
@@ -277,7 +299,15 @@ function App(){
   return ()=>{done=true;clearTimeout(timeout)}
  },[opened,view])
 
- function row(t){return <div key={t.id} className="row"><button className="check" aria-label="Toggle completion" onClick={()=>commit({...t,done:!t.done,completedAt:t.done?0:Date.now(),doneBy:t.done?'':'Desktop'})}>{t.done&&<Check/>}</button><button onClick={()=>editor(t)}>{t.title}</button>{!!t.dueAt&&<small>{hhmm(t.dueAt)}</small>}</div>}
+ function startFocus(t,seconds=1500){
+  if(running)return notify('Pause the current timer first')
+  const started=Date.now()
+  timer({mode:'Focus',total:seconds,left:seconds,end:started+seconds*1000,started,session:crypto.randomUUID(),taskId:t.id,title:t.title})
+  clock(started);pin(false);open(false)
+ }
+ const focused=list.find(t=>t.id===timing.taskId)
+ const suggested=!task?.title?capture(draftTitle):null
+ function row(t){return <div key={t.id} className="row"><button className="check" aria-label="Toggle completion" onClick={()=>commit({...t,done:!t.done,completedAt:t.done?0:Date.now(),doneBy:t.done?'':'Desktop'})}>{t.done&&<Check/>}</button><button onClick={()=>editor(t)}>{t.title}</button>{!t.done&&<button title="Focus for 25 minutes" onClick={()=>startFocus(t)}><Timer/></button>}{!!t.dueAt&&<small>{hhmm(t.dueAt)}</small>}</div>}
  const tabs=(a,selected,fn)=><div className="tabs">{a.map(x=><button className={selected===x?'on':''} key={x} onClick={()=>fn(x)}>{x}</button>)}</div>
  function card(k){
   const taskCard=k==='Tasks'
@@ -285,9 +315,9 @@ function App(){
    <div className="wave"/><div className="land"/>
    {k==='Timer'?<>
     {tabs(['Focus','Timer','Alarm'],timing.mode,v=>{if(!running)reset(v==='Focus'?1500:v==='Alarm'?0:300,v);else{say('Pause before changing timer mode');setTimeout(()=>say(''),2000)}})}
-    <Dots time={timing.mode==='Alarm'&&!running?timing.alarm||'00:00':remain>=6000?fmt(remain/60):fmt(remain)}/><center>{running?(remain>=6000?'Hours · Minutes':'Running'):timing.mode==='Alarm'?'Local time':remain!==timing.total?'Paused':'Ready'}</center>
+    <Dots time={timing.mode==='Alarm'&&!running?timing.alarm||'00:00':remain>=6000?fmt(remain/60):fmt(remain)}/><center>{running?(remain>=6000?'Hours · Minutes':timing.title||'Running'):timing.mode==='Alarm'?'Local time':remain!==timing.total?'Paused':'Ready'}</center>
     <div className="progress"><i style={{width:(timing.total?100*(1-remain/timing.total):0)+'%'}}/></div>
-    <div className="controls"><button className="start" onClick={toggle}>{timing.mode==='Alarm'?(running?'Cancel':'Set alarm'):running?'Pause':remain===timing.total?'Start':'Resume'}</button><button aria-label="Reset timer" onClick={()=>reset(timing.mode==='Alarm'?0:timing.total)}><RotateCcw/></button></div>
+    <div className="controls">{timing.finished&&focused?<><button onClick={()=>startFocus(focused,300)}>+5 min</button><button onClick={()=>{if(!focused.done)commit({...focused,done:true,completedAt:Date.now(),doneBy:'Desktop'});reset()}}>Finish task</button></>:<button className="start" onClick={toggle}>{timing.mode==='Alarm'?(running?'Cancel':'Set alarm'):running?'Pause':remain===timing.total?'Start':'Resume'}</button>}<button aria-label="Reset timer" onClick={()=>reset(timing.mode==='Alarm'?0:timing.total)}><RotateCcw/></button></div>
     {timing.mode==='Alarm'?<input type="time" aria-label="Alarm time" disabled={running} value={timing.alarm||''} onChange={e=>timer({...timing,alarm:e.target.value})}/>:<div className="presets">{[15,25,45].map(n=><button key={n} className={timing.total===60*n?'on':''} onClick={()=>reset(n*60)}>{n}m</button>)}<button onClick={()=>go('Custom timer')}>Custom</button></div>}
    </>:<>
     <h2>{taskCard?"Today’s tasks":k}</h2>
@@ -297,6 +327,8 @@ function App(){
   </Widget>
  }
  live.current.order=items
+ const shown=items.filter(k=>!options.hidden?.includes(k))
+ const toggleCard=k=>{const hidden=options.hidden||[];if(shown.length>1||hidden.includes(k))change({hidden:hidden.includes(k)?hidden.filter(x=>x!==k):[...hidden,k]})}
  const today=new Date(now),day=today.getDate(),suffix=day>10&&day<14?'th':({1:'st',2:'nd',3:'rd'}[day%10]||'th')
  const filtered=clips.filter(c=>(filter==='All'||(filter==='Pinned'?c.pinned:filter===c.kind))&&c.value.toLowerCase().includes(query.toLowerCase()))
  const seekTo=React.useCallback(async seconds=>{
@@ -308,7 +340,9 @@ function App(){
  const elapsed=position(song,performance.now())
  function page(){
   switch(view){
-   case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div className="stat-pills"><button className="pair" onClick={()=>go('Pair Windows')}>{db.topic?'Phone sync':'Connect phone'}</button><span>CPU {stats.cpu==null?'…':stats.cpu+'%'}</span><span>RAM {stats.ram==null?'…':stats.ram+'%'}</span></div></div><Reorder.Group axis="x" values={items} onReorder={reorder} className="cards">{items.map(card)}</Reorder.Group></>
+   case 'Widgets':return <><div className="heading"><h1>{today.toLocaleDateString('en-US',{weekday:'long'})}, {day}{suffix} {today.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div className="stat-pills"><button className="pair" onClick={()=>go('Pair Windows')}>{db.topic?'Phone sync':'Connect phone'}</button>{options.stats!==false&&<><span>CPU {stats.cpu==null?'…':stats.cpu+'%'}</span><span>RAM {stats.ram==null?'…':stats.ram+'%'}</span></>}</div></div>
+   {alertTask&&<div className="due">{alertTask.title}<button onClick={()=>{const t=list.find(t=>t.id===alertTask.id);if(t&&!t.done)commit({...t,done:true,completedAt:Date.now(),doneBy:'Desktop'});remind(null)}}>Complete</button><button onClick={()=>{change({snooze:{id:alertTask.id,at:Date.now()+600000}});remind(null)}}>Snooze 10m</button><button onClick={()=>remind(null)}>Dismiss</button></div>}
+   <Reorder.Group axis="x" values={shown} onReorder={v=>reorder([...v,...items.filter(k=>!shown.includes(k))])} className={'cards '+(options.large?'large':'')}>{shown.map(card)}</Reorder.Group></>
    case 'Home':return <div className={"music "+(song.playing?"playing":"paused")} style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}>
     <section className="media-left">
       <div className="song"><div key={song.id} className="cover">{!song.art&&<Music/>}</div><div className="song-details"><h1>{song.title||'No media playing'}</h1><p>{song.artist||''}</p></div><div className="equalizer"><i/><i/><i/><i/><i/></div></div>
@@ -320,22 +354,26 @@ function App(){
     </aside></div>
    case 'Customise':return <div className="customise-home"><div className="customise-music"><div className="cover" style={{'--art':song.art?'url(data:image/jpeg;base64,'+song.art+')':'none'} as any}><Music/></div><div><h2>{song.title||'No media playing'}</h2><small>{song.artist||''}</small></div></div><div className="widget-choice"><div><h2>Customise</h2><small>Select a widget</small></div>{[['Focus',Timer],['Calendar',CalendarDays],['Clock',Clock3],['Lyrics',Music]].map(([name,I]:any)=><button key={name} className={options.widget===name?'selected':''} onClick={()=>change({widget:name})}><I/><small>{name}</small></button>)}<button className="done-choice" onClick={()=>go('Home')}>✓ Done</button></div></div>
    case 'Tray':return <div className="tray-page"><div className="tray-head"><div className="tray-search"><Search/><input placeholder="Search" value={query} onChange={e=>search(e.target.value)}/></div><button disabled={!clips.length} onClick={()=>collect(a=>a.filter(c=>c.pinned))}>Clear unpinned</button></div><div className="tray-filters">{['All','Pinned','Links','Text','Code','Colors','Files'].map(t=><button key={t} className={filter===t?'selected':''} onClick={()=>select(t)}>{t} <span>{t==='All'?clips.length:t==='Pinned'?clips.filter(x=>x.pinned).length:clips.filter(x=>x.kind===t).length}</span></button>)}</div><div className="clips tray-board">{filtered.length?filtered.map(c=><div className="clip-tile" key={c.value}><button className="clip-preview" onClick={async()=>{try{await sys('copy',c.value);say('Copied')}catch{say('Copy failed')}setTimeout(()=>say(''),1400)}}><b>{c.kind}</b><span>{c.value.slice(0,170)}</span><small>{c.kind==='Files'?'File path':c.kind} · Copy</small></button><div className="clip-actions"><button title="Pin" onClick={()=>collect(a=>a.map(x=>x.value===c.value?{...x,pinned:!x.pinned}:x))}>{c.pinned?'★':'☆'}</button><button title="Delete" onClick={()=>collect(a=>a.filter(x=>x.value!==c.value))}><X/></button></div></div>):<div className="tray-empty"><Folder/><h2>{clips.length?'No matching items':options.drops===false?'File drops are off':'Drop files here'}</h2><small>{options.clipboard?'Copied text appears here':'Turn on clipboard history in Settings'}</small></div>}</div></div>
-   case 'Tools':return <div className="utilities"><button onClick={()=>go('Notifications')}><Bell/> Notifications</button><button onClick={()=>go('Translation')}><Languages/> Translation</button></div>
+   case 'Library':return db.project?<section><h1>Project only</h1><p>A personal phone invite is required to sync notes and bookmarks.</p></section>:<Library records={records} store={storeRecord} linked={!!db.topic} pair={()=>go('Pair Windows')}/>
+   case 'Calculator':return <Calculator/>
+   case 'Tools':return <div className="utilities"><button onClick={()=>go('Notifications')}><Bell/> Notifications</button><button onClick={()=>go('Calculator')}><Calc/> Calculator</button></div>
 
    case 'Notifications':return <section><h1>Notifications</h1>{alerts.map((v,i)=><p key={i}>{v}</p>)}<button onClick={()=>sys('notifications')}>Windows notifications</button></section>
-   case 'Translation':return <form onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{translate(JSON.parse(await http('https://api.mymemory.translated.net/get?'+new URLSearchParams(f as any))).responseData.translatedText)}catch{translate('Translation unavailable')}}}><input name="q" placeholder="Type to translate" required/><input aria-label="Languages" name="langpair" defaultValue="en|fr"/><button>Translate via MyMemory</button><p>{result}</p></form>
-   case 'Edit task':return <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(!String(f.get('title')).trim())return;const when=e.currentTarget.querySelector('input[type=datetime-local]') as HTMLInputElement;const dueAt=when.value===when.defaultValue?task.dueAt:Date.parse(when.value)||0;commit({...task,title:String(f.get('title')).trim(),dueAt,...(dueAt===task.dueAt?{}:{allDay:false,reminders:dueAt?[dueAt]:[]})});go('Widgets')}}><h1>{task.title?'Edit task':'New task'}</h1><input autoFocus name="title" placeholder="What needs doing?" required defaultValue={task.title}/><input type="datetime-local" name="when" defaultValue={task.dueAt?new Date(task.dueAt-new Date(task.dueAt).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/><button>Save</button><small>Changing the time sets one reminder at the deadline.</small></form>
+   case 'Edit task':return <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(!String(f.get('title')).trim())return;const when=e.currentTarget.querySelector('input[type=datetime-local]') as HTMLInputElement;const useHint=!when.value&&suggested;const dueAt=useHint?suggested.dueAt:when.value===when.defaultValue?task.dueAt:Date.parse(when.value)||0;commit({...task,title:useHint?suggested.title:String(f.get('title')).trim(),dueAt,...(dueAt===task.dueAt?{}:{allDay:false,reminders:dueAt?[dueAt]:[]})});go('Widgets')}}><h1>{task.title?'Edit task':'New task'}</h1><input autoFocus name="title" placeholder="What needs doing?" required value={draftTitle} onChange={e=>titleChange(e.target.value)}/>{suggested&&<small>Suggested if time is blank · {new Date(suggested.dueAt).toLocaleString()}</small>}<input type="datetime-local" name="when" defaultValue={task.dueAt?new Date(task.dueAt-new Date(task.dueAt).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/><button>Save</button><small>Changing the time sets one reminder at the deadline.</small></form>
    case 'Custom timer':return <form onSubmit={e=>{e.preventDefault();reset(Number(new FormData(e.currentTarget).get('minutes'))*60);go('Widgets')}}><input type="number" min="1" max="1440" name="minutes" required placeholder="Minutes"/><button>Set timer</button></form>
    case 'Pair Windows':return <PhoneSync status={status} check={check} replace={replace} resolve={resolve}/>
    case 'Settings':return <div className="settings-scene">
      <div className="settings-sidebar"><div className="settings-search"><Search/><input aria-label="Search settings" placeholder="Search settings" value={term} onChange={e=>searchSettings(e.target.value)}/></div>{[['General','⚙'],['Appearance','✦'],['Behavior','▦'],['Media','♫'],['Spotlight & tools','⌕'],['Shortcuts','▤'],['System','⚒'],['Account','♟']].filter(([name])=>(name+' '+topics[name]).toLowerCase().includes(term.trim().toLowerCase())).map(([name,mark])=><button key={name} className={settingsTab===name?'selected':''} onClick={()=>{settingsPage(name);searchSettings('')}}><span>{mark}</span>{name}</button>)}</div>
      <div className="settings-main"><div className="settings-sky"><h1>{settingsTab}</h1><div className="settings-cloud">☁</div></div>
        <div className="settings-paper" key={settingsTab}>
-       {settingsTab==='General'?<><small>Startup</small><div className="setting-line"><div><b>Open on hover</b><p>Expand when you point to the island.</p></div><button role="switch" aria-checked={options.hover!==false} className={'toggle '+(options.hover!==false?'enabled':'')} onClick={()=>change({hover:options.hover===false})}/></div><div className="setting-line"><div><b>Clipboard history</b><p>Store copied text until SayDo closes.</p></div><button role="switch" aria-checked={!!options.clipboard} className={'toggle '+(options.clipboard?'enabled':'')} onClick={()=>{if(options.clipboard)collect(a=>a.filter(x=>x.kind==='Files'));change({clipboard:!options.clipboard})}}/></div><small>Windows</small><div className="setting-line"><div><b>Pin island</b><p>Keep the island expanded while you work.</p></div><button role="switch" aria-checked={pinned} className={'toggle '+(pinned?'enabled':'')} onClick={()=>pin(!pinned)}/></div></>:null}
-       {settingsTab==='Appearance'?<><small>Appearance & animation</small><div className="setting-line"><div><b>Motion</b><p>Turn transitions off to reduce activity.</p></div><button role="switch" aria-checked={!still} className={'toggle '+(!still?'enabled':'')} onClick={()=>change({motion:still,level:still?'Balanced':'Still'})}/></div><small>Performance</small><div className="setting-buttons">{tabs(['Best','Balanced','Light','Still'],level,v=>change({level:v,motion:v!=='Still'}))}</div></>:null}
-       {settingsTab==='Behavior'&&[['escape','Escape collapses the island'],['drops','Accept dropped files']].map(([key,label])=><div className="setting-line" key={key}><b>{label}</b><button role="switch" aria-label={label} aria-checked={options[key]!==false} className={'toggle '+(options[key]!==false?'enabled':'')} onClick={()=>change({[key]:options[key]===false})}/></div>)}
+       {settingsTab==='General'?<><small>Startup</small><div className="setting-line"><div><b>Open on hover</b><p>Expand when you point to the island.</p></div><button role="switch" aria-checked={options.hover!==false} className={'toggle '+(options.hover!==false?'enabled':'')} onClick={()=>change({hover:options.hover===false})}/></div><div className="setting-line"><div><b>Clipboard history</b><p>Store copied text until SayDo closes.</p></div><button role="switch" aria-checked={!!options.clipboard} className={'toggle '+(options.clipboard?'enabled':'')} onClick={()=>{if(options.clipboard)collect(a=>a.filter(x=>x.kind==='Files'));change({clipboard:!options.clipboard})}}/></div><div className="setting-line"><b>Display</b><select aria-label="Display" value={options.display||0} onChange={e=>change({display:+e.target.value})}><option value="0">Primary</option>{Array.from({length:monitors},(_,i)=><option key={i} value={i+1}>Display {i+1}</option>)}</select></div><small>Windows</small><div className="setting-line"><div><b>Pin island</b><p>Keep the island expanded while you work.</p></div><button role="switch" aria-checked={pinned} className={'toggle '+(pinned?'enabled':'')} onClick={()=>pin(!pinned)}/></div></>:null}
+       {settingsTab==='Appearance'?<><small>Widgets · drag the top of a card to reorder</small><div className="setting-buttons">{items.map(k=><button key={k} onClick={()=>toggleCard(k)}>{shown.includes(k)?'✓ ':''}{k}</button>)}</div>
+ <div className="setting-line"><button onClick={()=>change({large:!options.large})}>{options.large?'Standard size':'Larger cards'}</button><button onClick={()=>change({stats:options.stats===false})}>{options.stats===false?'Show':'Hide'} CPU & RAM</button></div>
+ <small>Open on hover</small>{tabs(pages,options.landing||'Widgets',landing=>change({landing}))}
+ <small>Appearance & animation</small><div className="setting-line"><div><b>Motion</b><p>Turn transitions off to reduce activity.</p></div><button role="switch" aria-checked={!still} className={'toggle '+(!still?'enabled':'')} onClick={()=>change({motion:still,level:still?'Balanced':'Still'})}/></div><small>Performance</small><div className="setting-buttons">{tabs(['Best','Balanced','Light','Still'],level,v=>change({level:v,motion:v!=='Still'}))}</div></>:null}
+       {settingsTab==='Behavior'&&[['escape','Escape collapses the island'],['drops','Accept dropped files'],['fullscreen','Hide over fullscreen games and video']].map(([key,label])=><div className="setting-line" key={key}><b>{label}</b><button role="switch" aria-label={label} aria-checked={options[key]!==false} className={'toggle '+(options[key]!==false?'enabled':'')} onClick={()=>change({[key]:options[key]===false})}/></div>)}
        {settingsTab==='Media'&&<><div className="setting-line"><div><b>Automatic lyrics</b><p>Send song title and artist to LRCLIB while viewing lyrics.</p></div><button role="switch" aria-label="Automatic lyrics" aria-checked={options.autoLyrics!==false} className={'toggle '+(options.autoLyrics!==false?'enabled':'')} onClick={()=>change({autoLyrics:options.autoLyrics===false})}/></div><div className="setting-line"><b>Now playing</b><button onClick={()=>go('Home')}>Open music</button></div></>}
-       {settingsTab==='Spotlight & tools'?<><small>Tools</small><div className="setting-line"><div><b>Clipboard shelf</b><p>Local text, links, colours and dropped file paths.</p></div><button onClick={()=>go('Tray')}>Open tray</button></div><div className="setting-line"><div><b>Translation</b><p>Via MyMemory when requested.</p></div><button onClick={()=>go('Translation')}>Translate</button></div></>:null}
+       {settingsTab==='Spotlight & tools'?<><small>Tools</small><div className="setting-line"><div><b>Clipboard shelf</b><p>Local text, links, colours and dropped file paths.</p></div><button onClick={()=>go('Tray')}>Open tray</button></div><div className="setting-line"><div><b>Calculator</b><p>Offline arithmetic and percentages.</p></div><button onClick={()=>go('Calculator')}>Calculate</button></div></>:null}
        {settingsTab==='Shortcuts'?<><small>Keyboard shortcuts</small>{[['Ctrl + Alt + Space','Add a task'],['Ctrl + Alt + N','Next track'],['Ctrl + Alt + T','Timer'],['Escape','Collapse island']].map(([k,v])=><div className="setting-line" key={k}><b>{v}</b><code>{k}</code></div>)}</>:null}
        {settingsTab==='System'?<><Updates/><small>Startup</small><div className="setting-line"><div><b>Start with Windows</b><p>Open SayDo when you sign in.</p></div><button aria-label="Start with Windows" role="switch" aria-checked={startup} className={'toggle '+(startup?'enabled':'')} onClick={changeStartup}/></div><small>Resources</small><div className="setting-line"><div><b>RAM usage</b><p>Overall system memory in use.</p></div><span>{stats.ram==null?"…":stats.ram+"%"}</span></div><div className="setting-line"><div><b>Local encryption</b><p>Windows DPAPI protects saved tasks.</p></div><span>Enabled</span></div></>:null}
        {settingsTab==='Account'?<><small>SayDo sync</small><div className="setting-line"><div><b>Android pairing</b><p>{status}</p></div><button onClick={()=>go('Pair Windows')}>{db.topic?'Manage':'Connect phone'}</button></div></>:null}
@@ -345,10 +383,10 @@ function App(){
      </div>
   }
  }
- return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message?'compact live':song.title?'compact live media-mini':'compact'))+' motion-'+(still?'Still':level)+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{duration:level==='Light'?.13:opened?.39:.22,ease:opened?[.18,.55,.23,1.08]:[.22,.82,.25,1]}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>{if(!opened){clock(Date.now());open(true)}}}>
+ return <motion.div ref={box} layout className={'island '+(opened?'expanded':(running||message||battery&&!song.title||alertTask?'compact live':song.title?'compact live media-mini':'compact'))+' motion-'+(still?'Still':level)+' view-'+view.replaceAll(' ','-')} transition={still?{duration:0}:{duration:level==='Light'?.13:opened?.29:.20,ease:opened?[.2,.76,.23,1]:[.22,.82,.25,1]}} onMouseEnter={()=>{if(!native&&options.hover!==false)open(true)}} onClick={()=>{if(!opened){clock(Date.now());open(true)}}}>
  {opened&&<header><nav>{icons.map((Icon,i)=><button key={i} aria-label={pages[i]} title={pages[i]} className={view===pages[i]?'active':''} onClick={()=>go(pages[i])}><Icon/></button>)}</nav>{!pages.includes(view)&&<button onClick={()=>go('Widgets')}><ChevronLeft/> Back</button>}<span>{message}</span><button title="Pin" className={pinned?'active':''} onClick={()=>pin(!pinned)}><Pin/></button><button aria-label="Settings" onClick={()=>{searchSettings('');go('Settings')}}><Settings/></button><button aria-label="Close" onClick={()=>{open(false);pin(false)}}><X/></button></header>}
  <motion.div key={opened?view:'collapsed'} className="island-content" initial={{opacity:0,y:opened&&!still?4:0}} animate={{opacity:1,y:0}} transition={{duration:still?0:opened?.16:.11,delay:still?0:opened?.025:.09}}>
- {opened?<>{page()}</>:<div className="mini">{song.title&&!running&&!message?<>{song.art?<img alt="" src={'data:image/jpeg;base64,'+song.art}/>:<Music/>}<b>{song.title}</b>{song.playing?<div className="equalizer"><i/><i/><i/><i/><i/></div>:<Pause/>}</>:running||message?<>{running?<Timer/>:<PanelsTopLeft/>}<b>{message||(running?fmt(remain):song.title)}</b><small>{hhmm(now)}</small></>:<time>{new Date(now).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\u202f/g,' ')}</time>}</div>}
+ {opened?<>{page()}</>:<div className="mini">{song.title&&!running&&!message&&!alertTask?<>{song.art?<img alt="" src={'data:image/jpeg;base64,'+song.art}/>:<Music/>}<b>{song.title}</b>{song.playing?<div className="equalizer"><i/><i/><i/><i/><i/></div>:<Pause/>}</>:running||message||battery||alertTask?<>{running?<Timer/>:<PanelsTopLeft/>}<b>{message||alertTask?.title||(running?fmt(remain)+' '+(timing.title||''):battery)}</b><small>{hhmm(now)}</small></>:<time>{new Date(now).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:true}).replace(/\u202f/g,' ')}</time>}</div>}
  </motion.div></motion.div>
 }
 async function boot(){

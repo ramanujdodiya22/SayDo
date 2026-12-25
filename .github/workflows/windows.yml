@@ -25,6 +25,7 @@ jobs:
           python -c "from PIL import Image,ImageDraw;i=Image.new('RGBA',(256,256));d=ImageDraw.Draw(i);d.rounded_rectangle((0,0,255,255),60,'#2565ed');d.line([(58,125),(106,173),(198,81)],'white',22);i.save('src-tauri/icons/icon.ico')"
           npm install
           npm run build
+      - run: node test-data.mjs
       - run: node check.mjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -34,6 +35,7 @@ jobs:
       - run: cargo build --manifest-path src-tauri/Cargo.toml --release --message-format short
       - run: |
           $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'island-test'
+          $timer=[Diagnostics.Stopwatch]::StartNew()
           $p=Start-Process .\src-tauri\target\release\saydo.exe -ArgumentList '--smoke-test' -PassThru
           try {
             for ($i=0;$i -lt 60;$i++) {
@@ -41,9 +43,26 @@ jobs:
               Start-Sleep -Milliseconds 500
             }
             if ($i -eq 60){throw 'No WebView response'}
-            Get-Process saydo,msedgewebview2 -ErrorAction SilentlyContinue | Select ProcessName,WorkingSet64
+            Write-Host "WebView ready marker including startup delay (ms)" $timer.ElapsedMilliseconds
+          $ids=@($p.Id)
+          $tree=Get-CimInstance Win32_Process
+          1..5 | ForEach-Object { $ids=@($p.Id)+@($tree | Where-Object {$ids -contains $_.ParentProcessId} | Select-Object -ExpandProperty ProcessId) }
+          $procs=Get-Process -Id $ids -ErrorAction SilentlyContinue
+          $before=($procs | Measure-Object CPU -Sum).Sum
+          Start-Sleep -Seconds 8
+          $procs=Get-Process -Id $ids -ErrorAction SilentlyContinue
+          Write-Host "Tree working set MiB" ((($procs | Measure-Object WorkingSet64 -Sum).Sum)/1MB)
+          Write-Host "Tree CPU percent" (((($procs | Measure-Object CPU -Sum).Sum)-$before)*100/8/[Environment]::ProcessorCount)
           } finally { if(!$p.HasExited){$p.Kill($true)} }
       - uses: actions/upload-artifact@v4
         with:
           name: SayDo-Tauri
           path: island/src-tauri/target/release/saydo.exe
+
+      - run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" setup.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SayDo-Setup
+          path: island/SayDo-Setup.exe

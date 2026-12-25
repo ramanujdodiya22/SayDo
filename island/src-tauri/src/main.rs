@@ -45,13 +45,14 @@ fn storage(key:String,data:Option<String>)->Result<String,String>{
 }
 #[tauri::command]
 async fn http(url:String,body:Option<String>)->Result<String,String>{
- if !["https://ntfy.sh/","https://lrclib.net/api/search?","https://api.mymemory.translated.net/get?"].iter().any(|p|url.starts_with(*p)){return Err("host".into())}
+ if !["https://ntfy.sh/","https://lrclib.net/api/search?"].iter().any(|p|url.starts_with(*p)){return Err("host".into())}
  tauri::async_runtime::spawn_blocking(move||{
  use std::io::Read;
  let a=ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(15)).build();
  let response=if let Some(s)=body{let mut r=a.post(&url).set("Content-Type","text/plain");if s.len()>3800{r=r.set("Filename","saydo.txt")}r.send_string(&s)}else{a.get(&url).call()};
  let mut data=String::new();
  response.map_err(|_|"Service unavailable".to_string())?.into_reader().take(8388609).read_to_string(&mut data).map_err(|e|e.to_string())?;
+ if data.len()>8388608{return Err("Response too large".into())}
  Ok(data)
  }).await.map_err(|e|e.to_string())?
 }
@@ -74,7 +75,7 @@ async fn updates()->Result<Value,String>{
   if number<=current{return Ok(json!({"current":current}))}
   let id=run["id"].as_u64().ok_or("Missing run")?;
   let files=get(&format!("runs/{id}/artifacts"))?;
-  let artifact=files["artifacts"].as_array().and_then(|a|a.iter().find(|x|x["name"]=="SayDo-Tauri" && x["expired"]==false)).and_then(|x|x["id"].as_u64()).ok_or("Build expired")?;
+  let artifact=files["artifacts"].as_array().and_then(|a|a.iter().find(|x|x["name"]=="SayDo-Setup" && x["expired"]==false)).and_then(|x|x["id"].as_u64()).ok_or("Build expired")?;
   Ok(json!({"current":current,"number":number,"run":id,"artifact":artifact}))
  }).await.map_err(|e|e.to_string())?
 }
@@ -98,6 +99,20 @@ fn startup(action:Option<bool>)->Result<bool,String>{
 #[tauri::command]
 fn system(op:String,value:Option<String>)->Result<String,String>{
  match op.as_str(){
+ "open-link"=>{
+   let url=value.unwrap_or_default();
+   let parsed=tauri::Url::parse(&url).map_err(|_|"Invalid link")?;
+   if !matches!(parsed.scheme(),"https"|"http")||parsed.host_str().is_none(){return Err("Invalid link".into())}
+   std::process::Command::new("explorer.exe").arg(parsed.as_str()).spawn().map_err(|_|"Could not open link")?;
+ },
+ "battery"=>unsafe{
+   let mut b:SYSTEM_POWER_STATUS=std::mem::zeroed();
+   if GetSystemPowerStatus(&mut b)!=0&&b.ACLineStatus==1&&b.BatteryLifePercent<100&&b.BatteryFlag&8!=0{
+     return Ok(format!("Charging · {}%",b.BatteryLifePercent))
+   }
+ },
+ "display"=>{DISPLAY.store(value.and_then(|v|v.parse().ok()).unwrap_or(0),Ordering::Relaxed);},
+ "fullscreen"=>{AUTO_HIDE.store((value.as_deref()!=Some("off")) as i32,Ordering::Relaxed);},
  "download"=>{let ids=value.unwrap_or_default();let (run,file)=ids.split_once('/').ok_or("Invalid build")?;
   let run=run.parse::<u64>().map_err(|_|"Invalid run")?;
   let file=file.parse::<u64>().map_err(|_|"Invalid artifact")?;
@@ -155,6 +170,8 @@ static HEIGHT:AtomicI32=AtomicI32::new(36);
 fn bounds(w:i32,h:i32){WIDTH.store(w,Ordering::Relaxed);HEIGHT.store(h,Ordering::Relaxed)}
 #[tauri::command]
 fn ready(){if test(){assert!(cpu_percent().is_some_and(|v|v<=100));let _=fs::write(folder().join("passed"),"ok");}}
+static DISPLAY:AtomicI32=AtomicI32::new(0);
+static AUTO_HIDE:AtomicI32=AtomicI32::new(1);
 fn main(){
  unsafe{let key:Vec<u16>="Local\\SayDoDesktopPrototype".encode_utf16().chain(Some(0)).collect();let _handle=CreateMutexW(null_mut(),0,key.as_ptr());if GetLastError()==183{return}}
  fs::create_dir_all(folder()).unwrap();
@@ -172,19 +189,55 @@ fn main(){
  std::thread::spawn(move||unsafe{
  for (i,key) in [32,78,84].iter().enumerate(){RegisterHotKey(null_mut(),i as i32+1,0x4003,*key);}
  let mut msg:MSG=std::mem::zeroed();
- while GetMessageW(&mut msg,null_mut(),0,0)>0{if msg.message==WM_HOTKEY{let _=hot.emit("shortcut",match msg.wParam{1=>"add",2=>"next",_=>"timer"});}}
+ while GetMessageW(&mut msg,null_mut(),0,0)>0{if msg.message==WM_HOTKEY{if msg.wParam==1{let _=hot.set_focus();}let _=hot.emit("shortcut",match msg.wParam{1=>"add",2=>"next",_=>"timer"});}}
  });
- let center=m.size().width as i32/2;
+
  std::thread::spawn(move||unsafe{
  let mut active=true;
+ let mut screen=m;
+ let mut hidden=false;
+ let mut last=None;
+ let mut next=std::time::Instant::now();
  let mut left_at:Option<std::time::Instant>=None;
  const LEAVE_GRACE:Duration=Duration::from_millis(250);
  loop{
+   if std::time::Instant::now()>=next{
+     next=std::time::Instant::now()+Duration::from_millis(650);
+     let index=DISPLAY.load(Ordering::Relaxed);
+     if let Ok(monitors)=w.available_monitors(){
+       let chosen=if index>0{monitors.get((index-1) as usize).cloned()}else{None};
+       if let Some(new)=chosen.or_else(||w.primary_monitor().ok().flatten()){screen=new;}
+     }
+     let (x,y)=(screen.position().x,screen.position().y);
+     let (sw,sh)=(screen.size().width as i32,screen.size().height as i32);
+     let dpi=screen.scale_factor();
+     let size=(x,y,sw,sh,dpi);
+     if last!=Some(size){
+       let width=sw.min((1130.*dpi).round() as i32);
+       let height=sh.min((520.*dpi).round() as i32);
+       let _=w.set_position(tauri::PhysicalPosition::new(x+(sw-width)/2,y));
+       let _=w.set_size(tauri::PhysicalSize::new(width as u32,height as u32));
+       last=Some(size);
+     }
+     let hwnd=GetForegroundWindow();
+     let mut rect:RECT=std::mem::zeroed();
+     let full=AUTO_HIDE.load(Ordering::Relaxed)!=0&&!hwnd.is_null()&&hwnd!=GetShellWindow()
+       &&GetWindowRect(hwnd,&mut rect)!=0&&rect.left==x&&rect.top==y&&rect.right==x+sw&&rect.bottom==y+sh
+       &&GetWindowLongW(hwnd,GWL_STYLE) as u32&WS_CAPTION==0;
+     if full!=hidden{
+       if full{let _=w.hide();}else{let _=w.show();}
+       hidden=full;
+     }
+   }
+   if hidden{std::thread::sleep(Duration::from_millis(200));continue}
+   let dpi=screen.scale_factor();
+   let center=screen.position().x+screen.size().width as i32/2;
+   let top=screen.position().y;
    let mut pt:POINT=std::mem::zeroed();
    if GetCursorPos(&mut pt)!=0{
      let half=(WIDTH.load(Ordering::Relaxed).max(1) as f64*dpi/2.).ceil() as i32;
      let bottom=(HEIGHT.load(Ordering::Relaxed).max(1) as f64*dpi).ceil() as i32;
-     let inside=pt.x>=center-half && pt.x<center+half && pt.y>=0 && pt.y<bottom;
+     let inside=pt.x>=center-half && pt.x<center+half && pt.y>=top && pt.y<top+bottom;
      if inside{
        left_at=None;
        if !active{let _=w.set_ignore_cursor_events(false);let _=w.emit("inside",true);active=true}

@@ -291,3 +291,44 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .expanded .phone button:hover{filter:brightness(1.35)}
 .choice{padding:12px;margin:8px 0;border-radius:13px;background:#15161b;line-height:1.65;overflow-wrap:anywhere}
 .choice button{background:#32343b;margin:6px 4px 0 0;font-size:13px}
+
+.view-Library.expanded{width:min(980px,98vw);padding:0 12px 12px}
+.library,.calc{display:grid;grid-template-columns:19% 29% 1fr;gap:8px;height:min(390px,calc(100vh - 60px));margin-top:6px}
+.library>div,.calc>div{min-width:0;background:#151619;border-radius:17px;padding:13px;overflow:auto;scrollbar-width:thin;scrollbar-color:#43454c transparent}
+.library h2,.calc h2{margin:5px 7px 12px}
+.library button,.calc button{padding:9px 11px;text-align:left;border-radius:10px}
+.library small,.calc small{color:#aeb3bf;line-height:1.5}
+.collections button,.records button,.records button small,.calc>div:nth-child(2) button{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.collections button small{float:right}
+.library .chosen{background:#253956;color:#adcfff}
+.records{display:flex;flex-direction:column;gap:8px}
+.records>div{flex:1;overflow:auto;scrollbar-width:thin}
+.records>button{flex:none}
+.library input,.library select,.library textarea,.calc input{width:100%!important;padding:10px;border:0;border-radius:10px;color:#fff;background:#23252b;margin:0;font:inherit}
+.library .reader{background:linear-gradient(155deg,#1a202c,#16171a 65%);padding:21px;overflow-wrap:anywhere}
+.reader h1{margin:8px 0 14px}
+.reader article{white-space:pre-wrap;user-select:text;line-height:1.6;color:#dedfe3;margin:15px 0;font-size:15px}
+.reader button,.calc button,.due button{background:#ffffff12;margin-right:5px}
+.reader form{display:flex;flex-direction:column;gap:6px;height:93%;padding:0}
+.reader textarea{flex:1;resize:none;min-height:48px}
+.library button.primary,.calc button.primary{background:#266ce9;text-align:center;color:white}
+.library button:hover,.calc button:hover{background:#354360}
+.view-Calculator.expanded,.view-Tools.expanded{width:min(530px,98vw);padding:0 10px 12px}
+.calc{grid-template-columns:55% 1fr;height:346px}
+.calc input{font-size:22px;text-align:right;margin-bottom:9px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.keys button{margin:0;text-align:center;font-size:16px}
+.keys button:last-child{grid-column:span 4;padding:4px}
+.calc small{margin:8px}
+.calc>div:nth-child(2) button{margin:4px 0}
+.cards.large .card{height:min(362px,calc(100vh - 142px));font-size:16px}
+.cards{overflow-x:auto;scrollbar-width:thin}
+.cards .card{min-width:184px}
+.cards .Tasks{min-width:234px}
+.Timer center{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.due{height:34px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:#ffd899}
+.due button{padding:4px 10px;margin-left:8px}
+.choice{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
+.island.expanded{max-height:99vh;overflow-y:auto;scrollbar-width:thin}
+.island.expanded header{position:sticky;top:0;z-index:5;background:#020203}
+@media(max-width:760px){.library>div{padding:7px}.library button{padding:8px 5px}.library{font-size:12px}.heading{flex-wrap:wrap}}
