@@ -1,0 +1,52 @@
+name: SayDo native prototype
+on:
+  push:
+    branches: [windows-native-rust]
+    paths: ['native/**','.github/workflows/native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          cache-on-failure: true
+      - run: cargo test --workspace --message-format short
+      - run: cargo build --release --locked --message-format short
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: SayDo-Tauri
+          run-id: 51835300158
+          github-token: ${{ github.token }}
+          path: native/baseline
+      - run: ./measure.ps1
+      - run: |
+          pip install pillow
+          python -c "from PIL import Image;Image.frombytes('RGBA',(940,238),open('panel.bgra','rb').read(),'raw','BGRA').save('player.png')"
+          cargo tree --locked | Out-File dependencies.txt
+          New-Item -ItemType Directory -Force package
+          Copy-Item target/release/saydo-native.exe,README.md,crates/motion/LICENSE-MIT,dependencies.txt package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SayDo-Native-Windows-x64
+          path: native/package/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-evidence
+          path: |
+            native/measurements.json
+            native/player.png
+            native/failure.txt
+            native/Cargo.lock

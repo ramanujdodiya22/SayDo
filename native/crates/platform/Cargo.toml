@@ -1,0 +1,8 @@
+[package]
+name="saydo-platform"
+version.workspace=true
+edition.workspace=true
+[dependencies]
+saydo-core={path="../core"}
+windows.workspace=true
+windows-sys.workspace=true

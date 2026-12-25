@@ -1,0 +1,26 @@
+[workspace]
+resolver="2"
+members=["crates/*"]
+default-members=["crates/shell"]
+
+[workspace.package]
+version="0.1.0"
+edition="2021"
+rust-version="1.90"
+authors=["Smooth contributors"]
+
+[workspace.dependencies]
+smooth-motion={path="crates/motion"}
+smooth-shapes={path="crates/shapes"}
+smooth-compose={path="crates/compose"}
+serde={version="1",features=["derive"]}
+windows-numerics="0.3"
+windows-core="=0.62.2"
+windows={version="=0.62.2",features=["Foundation","Foundation_Collections","Foundation_Numerics","Graphics","Graphics_DirectX","Graphics_DirectX_Direct3D11","Graphics_Effects","Graphics_Imaging","Media","Media_Control","Storage","Storage_Streams","System","UI","UI_Composition","UI_Composition_Desktop","Win32_Foundation","Win32_Graphics_Direct2D","Win32_Graphics_Direct2D_Common","Win32_Graphics_Direct3D","Win32_Graphics_Direct3D11","Win32_Graphics_DirectComposition","Win32_Graphics_DirectWrite","Win32_Graphics_Dwm","Win32_Graphics_Dxgi","Win32_Graphics_Dxgi_Common","Win32_Graphics_Gdi","Win32_Graphics_Imaging","Win32_Storage_EnhancedStorage","Win32_Storage_FileSystem","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_System_WinRT","Win32_System_WinRT_Composition","Win32_System_WinRT_Graphics_Direct2D","Win32_UI_Shell_PropertiesSystem"]}
+windows-sys={version="0.59",features=["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_HiDpi","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_LibraryLoader","Win32_System_SystemInformation","Win32_UI_Shell"]}
+
+[profile.release]
+strip=true
+lto="thin"
+codegen-units=1
+opt-level="s"

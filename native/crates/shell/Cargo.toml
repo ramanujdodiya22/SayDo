@@ -1,0 +1,13 @@
+[package]
+name="saydo-native"
+version.workspace=true
+edition.workspace=true
+[dependencies]
+saydo-core={path="../core"}
+saydo-platform={path="../platform"}
+smooth-motion.workspace=true
+smooth-shapes.workspace=true
+smooth-compose.workspace=true
+windows.workspace=true
+windows-sys.workspace=true
+windows-numerics.workspace=true

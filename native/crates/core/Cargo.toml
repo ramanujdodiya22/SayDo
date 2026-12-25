@@ -1,0 +1,7 @@
+[package]
+name="saydo-core"
+version.workspace=true
+edition.workspace=true
+[dependencies]
+smooth-motion.workspace=true
+serde.workspace=true
