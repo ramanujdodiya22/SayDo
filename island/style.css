@@ -332,3 +332,4 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .island.expanded{max-height:99vh;overflow-y:auto;scrollbar-width:thin}
 .island.expanded header{position:sticky;top:0;z-index:5;background:#020203}
 @media(max-width:760px){.library>div{padding:7px}.library button{padding:8px 5px}.library{font-size:12px}.heading{flex-wrap:wrap}}
+.backup{display:block;cursor:pointer;color:#a8c8ff;padding:6px 11px;font-size:13px}.backup:hover{text-decoration:underline}

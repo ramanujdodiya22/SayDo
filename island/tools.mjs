@@ -39,3 +39,18 @@ export function capture(text,now=new Date()){
  if(m[2]?.toLowerCase()==='tomorrow'||!m[2]&&d<=now)d.setDate(d.getDate()+1)
  return {title:(m[1]||m[6]).trim(),dueAt:+d}
 }
+
+// Display-only preview. Never pass a backup to the relay or store its settings.
+export function previewBackup(raw){
+ const o=JSON.parse(raw)
+ if(o.app!=='saydo'||!Array.isArray(o.tasks))throw Error('Select a SayDo JSON backup.')
+ const out={}
+ for(const [type,items] of Object.entries({t:o.tasks,n:o.notes?.notes,g:o.notes?.topics,p:o.life?.projects,r:o.life?.routines,h:o.life?.habits,e:o.expenses?.items,x:o.expenses?.repeats,ft:o.focus?.topics,fs:o.focus?.sessions})){
+  if(!Array.isArray(items))continue
+  for(const v of items)if(typeof v?.id==='string')out[type+':'+v.id]=v
+ }
+ for(const [type,log] of [['hl',o.life?.habitLog],['rl',o.life?.routineLog]]){
+  for(const [date,v] of Object.entries(log||{}))out[type+':'+date]=v
+ }
+ return out
+}

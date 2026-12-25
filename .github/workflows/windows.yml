@@ -38,12 +38,12 @@ jobs:
           $timer=[Diagnostics.Stopwatch]::StartNew()
           $p=Start-Process .\src-tauri\target\release\saydo.exe -ArgumentList '--smoke-test' -PassThru
           try {
-            for ($i=0;$i -lt 60;$i++) {
+            for ($i=0;$i -lt 300;$i++) {
               if(Test-Path "$env:LOCALAPPDATA\SayDoTest\passed"){break}
-              Start-Sleep -Milliseconds 500
+              Start-Sleep -Milliseconds 100
             }
-            if ($i -eq 60){throw 'No WebView response'}
-            Write-Host "WebView ready marker including startup delay (ms)" $timer.ElapsedMilliseconds
+            if ($i -eq 300){throw 'No WebView response'}
+            Write-Host "WebView ready marker after first layout (ms)" $timer.ElapsedMilliseconds
           $ids=@($p.Id)
           $tree=Get-CimInstance Win32_Process
           1..5 | ForEach-Object { $ids=@($p.Id)+@($tree | Where-Object {$ids -contains $_.ParentProcessId} | Select-Object -ExpandProperty ProcessId) }

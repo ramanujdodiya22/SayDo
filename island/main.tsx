@@ -9,7 +9,7 @@ import {native,read,save,visible,edit,sync,connect,disconnect,conflicts,sys,http
 import './style.css'
 import {Library,Calculator} from './Library'
 import {capture} from './tools.mjs'
-let db:any,prefs:any,busy=false,locked=false
+let db:any,prefs:any,busy=false,locked=false,installing=false
 const pad=n=>String(n).padStart(2,'0'),fmt=n=>pad(Math.floor(n/60))+':'+pad(Math.floor(n%60))
 const date=(n=Date.now())=>new Date(n).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})
 const hhmm=n=>new Date(n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
@@ -79,11 +79,19 @@ function Updates(){
   show({text:'Checking…'})
   try{
    const r:any=await invoke('updates')
-   show({...r,text:r.number?'Build '+r.number+' available. Quit SayDo before opening setup.':'Up to date · Build '+r.current})
+   show({...r,text:r.number?'Build '+r.number+' available. Save the ZIP to Downloads. SayDo will verify it and restart.':'Up to date · Build '+r.current})
   }catch{show({text:'Could not check GitHub. Try again.'})}
  }
  return <div className="setting-line"><div><b>Windows preview</b><p>{result.text||'Updates from windows-preview'}</p></div>
- {result.artifact?<button onClick={()=>sys('download',result.run+'/'+result.artifact).catch(()=>show({text:'Could not open GitHub'}))}>Download setup</button>:<button disabled={result.text==='Checking…'} onClick={checkBuild}>Check for updates</button>}</div>
+ {result.artifact&&result.digest?<button disabled={result.waiting||busy} onClick={async()=>{
+   if(installing||busy)return
+   installing=true
+   show({...result,waiting:true,text:'Waiting for verified setup in Downloads…'})
+   try{
+    await save('state',db);await save('desktop',prefs)
+    await invoke('upgrade',{artifact:result.artifact})
+   }catch(e){show({text:String(e)})}finally{installing=false}
+  }}>Install update</button>:result.artifact?<button onClick={()=>sys('download',result.run+'/'+result.artifact).catch(()=>show({text:'Could not open GitHub'}))}>Download setup</button>:<button disabled={result.text==='Checking…'} onClick={checkBuild}>Check for updates</button>}</div>
 }
 const topics={'General':'hover clipboard pin','Appearance':'motion performance balanced still','Behavior':'escape drag files','Media':'lyrics music synced','Spotlight & tools':'calculator shelf tray notifications','Shortcuts':'keyboard','System':'cpu ram startup windows updates','Account':'android phone pair sync'}
 
@@ -163,11 +171,12 @@ function App(){
  const level=options.level||'Balanced',still=level==='Still'||options.motion===false
  const change=(v)=>{Object.assign(prefs,v);update({...prefs});save('desktop',prefs)}
  effect(()=>{if(native){sys('display',String(options.display||0));sys('fullscreen',options.fullscreen===false?'off':'on')}},[options.display,options.fullscreen])
- const go=v=>{open(true);set(v)}
+ const go=v=>{if(installing)return;open(true);set(v)}
  const reset=(seconds=timing.total,mode=timing.mode)=>timer({mode,total:seconds,left:seconds,end:0})
  const toggle=()=>{
   const t=Date.now()
   clock(t)
+  if(timing.finished)return
   if(timing.mode==='Alarm'&&running){timer({...timing,end:0,left:0,total:0});return}
   if(timing.mode==='Alarm'&&!running){
    if(!timing.alarm){say('Choose an alarm time first');setTimeout(()=>say(''),2500);return}
@@ -202,9 +211,9 @@ function App(){
   if(await replace(next))check()
  }
  async function check(fresh=false){
-   if(!db.topic||busy)return
+   if(!db.topic||busy||installing)return
    busy=true;info('Syncing…')
-   if(fresh){db.want=true;db.ready=false}
+   if(fresh){db.want=true;db.ready=false;db.since=0;delete db.requestTime}
    try{
     let result
     try{result=await sync(db)}
@@ -226,18 +235,21 @@ function App(){
  }
  function commit(t){
    if(locked)return notify("Saving connection. Try again in a moment.")
+   if(view==='Edit task'&&task?.title&&JSON.stringify(records['t:'+task.id])!==JSON.stringify(task))return notify('Phone copy changed. Reopen the task before editing.')
    if(t.recurrence&&t.recurrence!=='none')return notify('Edit recurring tasks on Android')
-   storeRecord({...t,changedAt:Date.now()},'t');form(null)
+   storeRecord({...t,changedAt:Date.now()},'t');form(null);return true
  }
  function editor(t=null,event=false){
    titleChange(t?.title||'');form(t||{id:crypto.randomUUID(),title:'',done:false,project:db.project||'',createdAt:Date.now(),recurrence:'none',dueAt:event?Math.ceil((Date.now()+60000)/3600000)*3600000:0});go('Edit task')
  }
  const append=(kind,value)=>collect(a=>[{kind,value,pinned:a.find(x=>x.value===value)?.pinned},...a.filter(x=>x.value!==value)].slice(0,40))
- live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false){clock(Date.now());if(!live.current.opened&&prefs.landing)set(prefs.landing);open(true)}},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
+ live.current={opened,view,pinned,check,enter:()=>{if(prefs.hover!==false){clock(Date.now());if(!live.current.opened&&alertTask)set('Widgets');else if(!live.current.opened&&prefs.landing)set(prefs.landing);open(true)}},key:(k)=>{if(k==='next')sys('next');else if(k==='timer')toggle();else if(k==='show')go('Widgets');else if(k==='add')editor();else go('Settings')},append}
  effect(()=>{
    let exit:any,disposed=false,un:any[]=[]
-   const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!document.querySelector('.reader form')&&!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},0)}
-   const key=e=>{if(e.key==='Escape'&&prefs.escape!==false){(document.activeElement as any)?.blur();pin(false);open(false)}}
+   const onInside=(inside:boolean)=>{clearTimeout(exit);if(inside)live.current.enter();else exit=setTimeout(()=>{if(!installing&&!document.querySelector('.reader form')&&!live.current.pinned&&!document.activeElement?.matches('input,textarea,select'))open(false)},0)}
+   const block=e=>{if(installing){e.preventDefault();e.stopImmediatePropagation()}}
+   window.addEventListener('click',block,true)
+   const key=e=>{if(!installing&&e.key==='Escape'&&prefs.escape!==false){(document.activeElement as any)?.blur();pin(false);open(false)}}
    window.addEventListener('keydown',key)
    if(native){
      listen<boolean>('inside',e=>onInside(e.payload)).then(f=>un.push(f))
@@ -246,7 +258,7 @@ function App(){
    }
    let last='',pending=false
    const poll=async()=>{
-     if(!native||pending||!prefs.clipboard)return
+     if(!native||pending||!prefs.clipboard||installing)return
      pending=true
      try{
        if(prefs.clipboard){const v=await sys('read');if(prefs.clipboard&&v&&v!==last&&v.length<50000&&!v.includes('SAYDO1:'))append(/^https?:/.test(v)?'Links':/^#[0-9a-f]{6}$/i.test(v)?'Colors':v.includes('\n')?'Code':'Text',v);last=v}
@@ -262,7 +274,7 @@ function App(){
    const d=setInterval(gather,3500)
    const a=setInterval(()=>{const t=Date.now();if(live.current.opened||prefs.timer?.end||Math.floor(t/10000)!==Math.floor((t-1000)/10000))clock(t)},1000),b=setInterval(()=>live.current.check(),30000),c=setInterval(poll,2000)
    poll();check()
-   return ()=>{disposed=true;[a,b,c,d,batteryPoll].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('keydown',key)}
+   return ()=>{disposed=true;[a,b,c,d,batteryPoll].forEach(clearInterval);clearTimeout(exit);un.forEach(f=>f());window.removeEventListener('click',block,true);window.removeEventListener('keydown',key)}
  },[])
  useLayoutEffect(()=>{if(native&&box.current){const el=box.current;const updateBounds=()=>{invoke('bounds',{w:el.offsetWidth+(el.classList.contains('compact')?26:0),h:el.offsetHeight}).catch(console.error)};const o=new ResizeObserver(updateBounds);o.observe(el);updateBounds();return()=>o.disconnect()}},[opened,view,running,message,song.title])
  effect(()=>{prefs.timer=timing;save('desktop',prefs)},[timing])
@@ -279,7 +291,7 @@ function App(){
   for(const t of list)if(!t.done)for(const v of t.reminders||[])if(now>=v&&now-v<60000&&!seen.current.has(t.id+v)){seen.current.add(t.id+v);remind(t);notify(t.title)}
  },[now])
  effect(()=>{
-  if(!native||!opened||!['Widgets','Settings'].includes(view))return
+  if(!native||!opened||view==='Widgets'&&options.stats===false||!['Widgets','Settings'].includes(view))return
   const get=()=>sys('stats').then(s=>stat(JSON.parse(s))).catch(()=>{})
   get()
  },[opened,view])
@@ -301,6 +313,7 @@ function App(){
 
  function startFocus(t,seconds=1500){
   if(running)return notify('Pause the current timer first')
+  if(options.hidden?.includes('Timer'))toggleCard('Timer')
   const started=Date.now()
   timer({mode:'Focus',total:seconds,left:seconds,end:started+seconds*1000,started,session:crypto.randomUUID(),taskId:t.id,title:t.title})
   clock(started);pin(false);open(false)
@@ -321,7 +334,10 @@ function App(){
     {timing.mode==='Alarm'?<input type="time" aria-label="Alarm time" disabled={running} value={timing.alarm||''} onChange={e=>timer({...timing,alarm:e.target.value})}/>:<div className="presets">{[15,25,45].map(n=><button key={n} className={timing.total===60*n?'on':''} onClick={()=>reset(n*60)}>{n}m</button>)}<button onClick={()=>go('Custom timer')}>Custom</button></div>}
    </>:<>
     <h2>{taskCard?"Today’s tasks":k}</h2>
-    {taskCard?<>{tabs(['To do','Completed'],done?'Completed':'To do',x=>finish(x==='Completed'))}<div className="scroll" key={String(done)}>{tasks.length?tasks.map(row):"You’re all caught up."}</div></>:k==='Notepad'?<><small>{date()}</small><textarea aria-label="Quick note" value={note} onChange={e=>{write(e.target.value);prefs.note=e.target.value;save('desktop',prefs)}}/><small>{note.trim()?note.trim().split(/\s+/).length:0} words</small></>:<><small>Today · {new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</small><div className="scroll">{events.length?events.map(t=><button className="event" key={t.id} onClick={()=>editor(t)}>{t.title}<small>{date(t.dueAt)} · {hhmm(t.dueAt)}</small></button>):'No events today.'}</div></>}
+    {taskCard?<>{tabs(['To do','Completed'],done?'Completed':'To do',x=>finish(x==='Completed'))}<div className="scroll" key={String(done)}>{tasks.length?tasks.map(row):"You’re all caught up."}</div></>:k==='Notepad'?<><small>Local scratchpad</small><textarea aria-label="Quick note" value={note} onChange={e=>{write(e.target.value);prefs.note=e.target.value;save('desktop',prefs)}}/><button disabled={!note.trim()||!!db.project} onClick={()=>{
+ const now=Date.now()
+ if(storeRecord({id:crypto.randomUUID(),title:note.trim().split('\n')[0].slice(0,60),body:note,url:'',site:'',topic:'',people:[],todos:[],created:now,updated:now,source:'Windows'},'n'))go('Library')
+ }}>Copy to library</button></>:<><small>Today · {new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</small><div className="scroll">{events.length?events.map(t=><button className="event" key={t.id} onClick={()=>editor(t)}>{t.title}<small>{date(t.dueAt)} · {hhmm(t.dueAt)}</small></button>):'No events today.'}</div></>}
     {k!=='Notepad'&&<button className="add" onClick={()=>editor(null,!taskCard)}><Plus/>{taskCard?'Add a task…':'Add an event…'}<Clock3/></button>}
    </>}
   </Widget>
@@ -359,7 +375,7 @@ function App(){
    case 'Tools':return <div className="utilities"><button onClick={()=>go('Notifications')}><Bell/> Notifications</button><button onClick={()=>go('Calculator')}><Calc/> Calculator</button></div>
 
    case 'Notifications':return <section><h1>Notifications</h1>{alerts.map((v,i)=><p key={i}>{v}</p>)}<button onClick={()=>sys('notifications')}>Windows notifications</button></section>
-   case 'Edit task':return <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(!String(f.get('title')).trim())return;const when=e.currentTarget.querySelector('input[type=datetime-local]') as HTMLInputElement;const useHint=!when.value&&suggested;const dueAt=useHint?suggested.dueAt:when.value===when.defaultValue?task.dueAt:Date.parse(when.value)||0;commit({...task,title:useHint?suggested.title:String(f.get('title')).trim(),dueAt,...(dueAt===task.dueAt?{}:{allDay:false,reminders:dueAt?[dueAt]:[]})});go('Widgets')}}><h1>{task.title?'Edit task':'New task'}</h1><input autoFocus name="title" placeholder="What needs doing?" required value={draftTitle} onChange={e=>titleChange(e.target.value)}/>{suggested&&<small>Suggested if time is blank · {new Date(suggested.dueAt).toLocaleString()}</small>}<input type="datetime-local" name="when" defaultValue={task.dueAt?new Date(task.dueAt-new Date(task.dueAt).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/><button>Save</button><small>Changing the time sets one reminder at the deadline.</small></form>
+   case 'Edit task':return <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(!String(f.get('title')).trim())return;const when=e.currentTarget.querySelector('input[type=datetime-local]') as HTMLInputElement;const useHint=!when.value&&suggested;const dueAt=useHint?suggested.dueAt:when.value===when.defaultValue?task.dueAt:Date.parse(when.value)||0;if(commit({...task,title:useHint?suggested.title:String(f.get('title')).trim(),dueAt,...(dueAt===task.dueAt?{}:{allDay:false,reminders:dueAt?[dueAt]:[]})}))go('Widgets')}}><h1>{task.title?'Edit task':'New task'}</h1><input autoFocus name="title" placeholder="What needs doing?" required value={draftTitle} onChange={e=>titleChange(e.target.value)}/>{suggested&&<small>Suggested if time is blank · {new Date(suggested.dueAt).toLocaleString()}</small>}<input type="datetime-local" name="when" defaultValue={task.dueAt?new Date(task.dueAt-new Date(task.dueAt).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/><button>Save</button><small>Changing the time sets one reminder at the deadline.</small></form>
    case 'Custom timer':return <form onSubmit={e=>{e.preventDefault();reset(Number(new FormData(e.currentTarget).get('minutes'))*60);go('Widgets')}}><input type="number" min="1" max="1440" name="minutes" required placeholder="Minutes"/><button>Set timer</button></form>
    case 'Pair Windows':return <PhoneSync status={status} check={check} replace={replace} resolve={resolve}/>
    case 'Settings':return <div className="settings-scene">
@@ -392,6 +408,6 @@ function App(){
 async function boot(){
  db={tasks:{},pending:{},project:'',...await read('state')};prefs=await read('desktop')
  createRoot(document.getElementById('root')!).render(<App/>)
- if(native)setTimeout(async()=>{if(document.querySelector('.island button,.mini'))await invoke('ready')},1000)
+ if(native)requestAnimationFrame(()=>requestAnimationFrame(()=>{if(document.querySelector('.island button,.mini'))invoke('ready')}))
 }
 boot().catch(()=>document.body.textContent='Cannot read saved SayDo data. No files changed.')

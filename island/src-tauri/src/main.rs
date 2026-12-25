@@ -75,9 +75,47 @@ async fn updates()->Result<Value,String>{
   if number<=current{return Ok(json!({"current":current}))}
   let id=run["id"].as_u64().ok_or("Missing run")?;
   let files=get(&format!("runs/{id}/artifacts"))?;
-  let artifact=files["artifacts"].as_array().and_then(|a|a.iter().find(|x|x["name"]=="SayDo-Setup" && x["expired"]==false)).and_then(|x|x["id"].as_u64()).ok_or("Build expired")?;
-  Ok(json!({"current":current,"number":number,"run":id,"artifact":artifact}))
+  let artifact=files["artifacts"].as_array().and_then(|a|a.iter().find(|x|x["name"]=="SayDo-Setup" && x["expired"]==false)).ok_or("Build expired")?;
+  Ok(json!({"current":current,"number":number,"run":id,"artifact":artifact["id"],"digest":artifact["digest"]}))
  }).await.map_err(|e|e.to_string())?
+}
+// The user's browser handles GitHub sign-in. Only accept the exact successful
+// build returned by GitHub, never an executable chosen by the webview.
+#[tauri::command]
+async fn upgrade(app:tauri::AppHandle,artifact:u64)->Result<(),String>{
+ use sha2::{Digest,Sha256};
+ use std::io::{Cursor,Read};
+ let info=updates().await?;
+ if info["artifact"].as_u64()!=Some(artifact){return Err("Check for updates again".into())}
+ let digest=info["digest"].as_str().and_then(|s|s.strip_prefix("sha256:")).ok_or("No verified download available")?.to_owned();
+ let dir=app.path().download_dir().map_err(|_|"Downloads folder unavailable")?;
+ let run=info["run"].as_u64().ok_or("Missing run")?;
+ system("download".into(),Some(format!("{run}/{artifact}")))?;
+ tauri::async_runtime::spawn_blocking(move||{
+  let mut checked=std::collections::HashSet::new();
+  for _ in 0..90{
+   std::thread::sleep(Duration::from_secs(1));
+   for f in fs::read_dir(&dir).map_err(|_|"Cannot read Downloads")?.flatten(){
+    let name=f.file_name().to_string_lossy().to_string();
+    if !name.starts_with("SayDo-Setup")||!name.ends_with(".zip"){continue}
+    let Ok(meta)=f.metadata() else{continue};
+    if !meta.is_file()||meta.len()>32*1024*1024||!checked.insert((name,meta.len(),meta.modified().ok())){continue}
+    let Ok(bytes)=fs::read(f.path()) else{continue};
+    if format!("{:x}",Sha256::digest(&bytes))!=digest{continue}
+    let mut zip=zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_|"Invalid package")?;
+    let mut exe=Vec::new();
+    zip.by_name("SayDo-Setup.exe").map_err(|_|"Missing setup")?.take(33554433).read_to_end(&mut exe).map_err(|_|"Could not extract setup")?;
+    if exe.len()>33554432||!exe.starts_with(b"MZ"){return Err("Invalid setup")}
+    let path=folder().join(format!("setup-{artifact}.exe"));
+    fs::write(&path,exe).map_err(|_|"Could not save setup")?;
+    std::process::Command::new(path).spawn().map_err(|_|"Could not launch setup")?;
+    return Ok(())
+   }
+  }
+  Err("Save the GitHub ZIP to Downloads and retry")
+ }).await.map_err(|_|"Update stopped")??;
+ app.exit(0);
+ Ok(())
 }
 fn startup(action:Option<bool>)->Result<bool,String>{
  use std::os::windows::process::CommandExt;
@@ -176,7 +214,7 @@ fn main(){
  unsafe{let key:Vec<u16>="Local\\SayDoDesktopPrototype".encode_utf16().chain(Some(0)).collect();let _handle=CreateMutexW(null_mut(),0,key.as_ptr());if GetLastError()==183{return}}
  fs::create_dir_all(folder()).unwrap();
  if !test(){let marker=folder().join("startup-initialized");if !marker.exists(){if startup(Some(true)).is_ok(){let _=fs::write(marker,"enabled");}}}
- tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready,updates,seek]).setup(|app|{
+ tauri::Builder::default().invoke_handler(tauri::generate_handler![storage,http,system,media,bounds,ready,updates,upgrade,seek]).setup(|app|{
  let _=cpu_percent();
  let w=app.get_webview_window("main").unwrap();
  let m=w.primary_monitor()?.unwrap();let dpi=m.scale_factor();

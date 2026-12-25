@@ -9,6 +9,8 @@ tauri={version="2",features=["tray-icon"]}
 serde_json="1"
 base64="0.22"
 ureq="2"
+sha2="0.10"
+zip={version="4",default-features=false,features=["deflate"]}
 arboard="3"
 windows={version="0.58",features=["Media_Control","Media","Foundation","Storage_Streams"]}
 windows-sys={version="0.59",features=["Win32_Security_Cryptography","Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_Threading","Win32_System_SystemInformation","Win32_Security","Win32_System_Power","Win32_Storage_FileSystem"]}

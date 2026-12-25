@@ -9,9 +9,14 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 Section
+ StrCpy $1 0
+ wait_exit:
  System::Call 'kernel32::OpenMutexW(i 0x100000,i 0,w "Local\SayDoDesktopPrototype")p.r0'
  ${If} $0 != 0
   System::Call 'kernel32::CloseHandle(p r0)'
+  IntOp $1 $1 + 1
+  Sleep 200
+  IntCmp $1 15 0 wait_exit 0
   MessageBox MB_OK "Quit SayDo from the tray, then run setup again."
   Abort
  ${EndIf}
