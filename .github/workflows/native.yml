@@ -20,7 +20,7 @@ jobs:
         with:
           workspaces: native
           cache-on-failure: true
-      - run: cargo test --workspace --message-format short
+      - run: cargo test --locked --workspace --message-format short
       - run: cargo build --release --locked --message-format short
       - uses: actions/download-artifact@v4
         continue-on-error: true
@@ -36,6 +36,7 @@ jobs:
           cargo tree --locked | Out-File dependencies.txt
           New-Item -ItemType Directory -Force package
           Copy-Item target/release/saydo-native.exe,README.md,crates/motion/LICENSE-MIT,dependencies.txt package
+          python notices.py
       - uses: actions/upload-artifact@v4
         with:
           name: SayDo-Native-Windows-x64
@@ -48,5 +49,6 @@ jobs:
           path: |
             native/measurements.json
             native/player.png
+            native/screen.png
             native/failure.txt
             native/Cargo.lock

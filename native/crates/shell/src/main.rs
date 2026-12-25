@@ -22,8 +22,11 @@ unsafe extern "system" fn proc(hwnd:HWND,m:u32,w:WPARAM,l:LPARAM)->LRESULT{
         _=>DefWindowProcW(hwnd,m,w,l)
     }
 }
+fn local_time()->SYSTEMTIME{
+    unsafe{let mut t=std::mem::zeroed();GetLocalTime(&mut t);t}
+}
 fn clock()->String{
-    let t=unsafe{GetLocalTime()};
+    let t=local_time();
     format!("{:02}:{:02} {}",(t.wHour+11)%12+1,t.wMinute,if t.wHour<12{"AM"}else{"PM"})
 }
 unsafe fn reduced()->bool{
@@ -41,7 +44,7 @@ unsafe fn region(input:HWND,s:&Scene)->Result<()>{
     Ok(())
 }
 unsafe fn tick(input:HWND,s:&Scene){
-    let t=GetLocalTime();
+    let t=local_time();
     let ms=if s.expanded&&s.track.playing{1000}else{(60-t.wSecond as u32)*1000-t.wMilliseconds as u32+5};
     SetTimer(input,CLOCK,ms,None);
 }
@@ -139,10 +142,12 @@ unsafe fn run()->Result<()>{
             }
             WM_LBUTTONDOWN=>{
                 if !scene.expanded{change(input,&mut scene,true)?;}
-                else{pressed=hit(x,y,&scene.track)}
+                else{pressed=hit(x,y,&scene.track).map(|a|(a,scene.track.title.clone()))}
             }
             WM_LBUTTONUP=>{
-                if let Some(a)=pressed.take().filter(|a|Some(*a)==hit(x,y,&scene.track)){
+                if let Some((down,title))=pressed.take(){
+                    let Some(a)=hit(x,y,&scene.track) else{continue};
+                    if std::mem::discriminant(&a)!=std::mem::discriminant(&down)||title!=scene.track.title{continue}
                     match a{
                         Action::Pin=>{scene.pinned=!scene.pinned;scene.paint(&clock(),false)?}
                         Action::Close=>{suppress=true;scene.pinned=false;change(input,&mut scene,false)?}
@@ -162,7 +167,7 @@ unsafe fn run()->Result<()>{
             }
             WM_TIMER=>match msg.wParam{
                 CLOCK=>{scene.paint(&clock(),false)?;tick(input,&scene);}
-                EDGE=>{region(input,&scene)?;if !scene.moving(){KillTimer(input,EDGE);}}
+                EDGE=>{region(input,&scene)?;if !scene.moving(){KillTimer(input,EDGE);if !scene.expanded{scene.gfx.trim()}}}
                 LEAVE=>{
                     if deadline.is_none_or(|d|Instant::now()>=d){
                         KillTimer(input,LEAVE);
@@ -170,6 +175,13 @@ unsafe fn run()->Result<()>{
                     }
                 }
                 PROBE=>{
+                    if steps==0{
+                        let r=CreateRectRgn(0,0,0,0);
+                        assert!(GetWindowRgn(input,r)>0);
+                        assert_ne!(PtInRegion(r,(470.*scene.scale) as i32,(16.*scene.scale) as i32),0);
+                        assert_eq!(PtInRegion(r,(10.*scene.scale) as i32,4),0);
+                        DeleteObject(r);
+                    }
                     if steps<24{change(input,&mut scene,steps%2==0)?}
                     if steps==31{change(input,&mut scene,true)?}
                     if steps==41{
@@ -178,7 +190,9 @@ unsafe fn run()->Result<()>{
                         assert!(PtInRegion(r,(298.*scene.scale) as i32,(190.*scene.scale) as i32)!=0);
                         assert_eq!(PtInRegion(r,0,(237.*scene.scale) as i32),0);
                         DeleteObject(r);
-                        std::fs::write("exercised",b"ok").unwrap();break
+                        std::fs::write("exercised",b"ok").unwrap();
+                    }
+                    if steps==63{break
                     }
                     steps+=1;
                 }

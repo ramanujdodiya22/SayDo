@@ -49,6 +49,24 @@ foreach ($mode in @('warp','hardware','baseline')){
 $rows|Format-Table|Out-String|Write-Host
 $rows|ConvertTo-Json|Set-Content ./measurements.json
 $env:SAYDO_RENDERER='warp'
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+function Save-Panel([string]$file){
+    $screen=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $w=[Math]::Min(1100,$screen.Width)
+    $snap=[Drawing.Bitmap]::new($w,300)
+    $g=[Drawing.Graphics]::FromImage($snap)
+    try {
+        $g.CopyFromScreen([int](($screen.Width-$w)/2),0,0,0,$snap.Size)
+        $snap.Save((Join-Path $pwd $file),[Drawing.Imaging.ImageFormat]::Png)
+    } finally {$g.Dispose();$snap.Dispose()}
+}
+Remove-Item ready,exercised -ErrorAction SilentlyContinue
 $p=Start-Process $native -ArgumentList '--exercise' -PassThru
+$wait=[Diagnostics.Stopwatch]::StartNew()
+while(!(Test-Path exercised) -and !$p.HasExited -and $wait.Elapsed.TotalSeconds -lt 15){Start-Sleep -Milliseconds 50}
+if(Test-Path exercised){
+  try{Save-Panel 'screen.png'}catch{Write-Warning "Capture unavailable $_"}
+}
 if(!$p.WaitForExit(30000)){$p.Kill($true);throw 'exercise timed out'}
 if($p.ExitCode -ne 0 -or !(Test-Path exercised)){if(Test-Path failure.txt){Get-Content failure.txt}; throw 'Input exercise failed'}
