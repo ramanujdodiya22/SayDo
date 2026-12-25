@@ -68,6 +68,10 @@ unsafe fn layout(show:HWND,input:HWND)->f32{
 unsafe fn run()->Result<()>{
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     RoInitialize(RO_INIT_SINGLETHREADED)?;
+    // A private session mutex avoids duplicate invisible overlays. No legacy locks.
+    let mutex = windows_sys::Win32::System::Threading::CreateMutexW(nil(),0,w!("Local\\SayDoNativePrototype"));
+    if mutex.is_null(){return Err(Error::from_thread())}
+    if GetLastError()==ERROR_ALREADY_EXISTS{CloseHandle(mutex);return Ok(())}
     let _queue=CreateDispatcherQueueController(DispatcherQueueOptions{
         dwSize:std::mem::size_of::<DispatcherQueueOptions>() as u32,
         threadType:DQTYPE_THREAD_CURRENT,apartmentType:DQTAT_COM_STA})?;
@@ -91,6 +95,46 @@ unsafe fn run()->Result<()>{
     if smoke||probe{
         windows::Win32::Graphics::Dwm::DwmFlush()?;
         std::fs::write("ready",b"ok").expect("probe marker");
+    }
+    let pointer_test=std::env::args().any(|a|a=="--pointer-test")&&std::env::var_os("GITHUB_ACTIONS").is_some();
+    if pointer_test{
+        let mut origin:POINT=std::mem::zeroed();
+        GetCursorPos(&mut origin);
+        let dest=input as usize;
+        let k=scene.scale;
+        let cx=GetSystemMetrics(SM_CXSCREEN)/2;
+        std::thread::spawn(move||{
+            let wait=|ms|std::thread::sleep(std::time::Duration::from_millis(ms));
+            let input=dest as HWND;
+            let inside=|x:f32,y:f32|{
+                let r=CreateRectRgn(0,0,0,0);
+                GetWindowRgn(input,r);
+                let result=PtInRegion(r,(x*k) as i32,(y*k) as i32)!=0;
+                DeleteObject(r);
+                result
+            };
+            let mut passed=true;
+            SetCursorPos(cx,400);wait(800);
+            passed &= !inside(298.,190.);
+            SetCursorPos(cx,6);wait(600);
+            passed &= inside(298.,190.);
+            for _ in 0..5{
+                SetCursorPos(cx,400);wait(100);
+                SetCursorPos(cx,6);wait(50);
+                passed &= inside(298.,190.);
+            }
+            SetCursorPos(cx,400);wait(800);
+            passed &= !inside(298.,190.);
+            SetCursorPos(cx,6);wait(600);
+            let pin=(830.*k) as isize|(((18.*k) as isize)<<16);
+            PostMessageW(input,WM_LBUTTONDOWN,0,pin);
+            PostMessageW(input,WM_LBUTTONUP,0,pin);
+            wait(150);SetCursorPos(cx,400);wait(750);
+            passed &= inside(298.,190.);
+            SetCursorPos(origin.x,origin.y);
+            let _=std::fs::write("pointer.txt",if passed{"passed"}else{"failed"});
+            PostMessageW(input,WM_CLOSE,0,0);
+        });
     }
     let mut steps=0;
     if probe{
@@ -192,8 +236,7 @@ unsafe fn run()->Result<()>{
                         DeleteObject(r);
                         std::fs::write("exercised",b"ok").unwrap();
                     }
-                    if steps==63{break
-                    }
+                    if steps==63{break}
                     steps+=1;
                 }
                 _=>{}
@@ -204,7 +247,7 @@ unsafe fn run()->Result<()>{
     let _=media.send.send(Command::Exit);
     UnregisterHotKey(input,1);
     drop(scene);
-    DestroyWindow(input);DestroyWindow(show);
+    DestroyWindow(input);DestroyWindow(show);CloseHandle(mutex);
     Ok(())
 }
 fn main(){

@@ -49,6 +49,6 @@ jobs:
           path: |
             native/measurements.json
             native/player.png
-            native/screen.png
+            native/pointer.txt
             native/failure.txt
             native/Cargo.lock

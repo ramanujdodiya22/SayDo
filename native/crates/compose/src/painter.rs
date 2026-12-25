@@ -332,6 +332,14 @@ impl<'a> Painter<'a> {
         }
     }
     /// One line, vertically centred in `a`, ending with an ellipsis when it does not fit.
+    /// Match SayDo's horizontally condensed title without shrinking cap height.
+    pub fn condensed(&self, s: &str, a: Rect, t: TextStyle, ratio:f32) {
+        let matrix=Matrix3x2{M11:self.base.M11*ratio,
+            M31:self.base.M31+self.base.M11*a.x*(1.-ratio),..self.base};
+        unsafe { self.dc.SetTransform(&matrix) }
+        self.text(s,rect(a.x,a.y,a.w/ratio,a.h),t);
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
     pub fn text(&self, s: &str, a: Rect, t: TextStyle) {
         if s.is_empty() || a.w <= 0.0 || !self.sees(a) {
             return;

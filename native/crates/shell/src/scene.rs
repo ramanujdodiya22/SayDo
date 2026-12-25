@@ -23,7 +23,9 @@ fn panel(p:&mut Painter,t:&Track,art:Option<&Bitmap>,pin:bool,clock:&str){
     else{p.fill(cover,16.,rgb(0x252528));p.icon('\u{e8d6}',cover,16.,white)}
     let empty=t.title.is_empty();
     p.shared().set_family("Georgia");
-    label(p,if empty{"No media playing"}else{&t.title},121.,if empty{60.}else{46.},424.,45.,28.,true,false,white);
+    p.condensed(if empty{"No media playing"}else{&t.title},
+        rect(121.,if empty{60.}else{46.},424.,45.),
+        TextStyle{size:30.,weight:600,align:Align::Left,color:white,wrap:false},0.735);
     p.shared().set_family("Segoe UI");
     label(p,&t.artist,122.,90.,420.,28.,18.,false,false,rgb(0xb9b9bf));
     for i in 0..5{
