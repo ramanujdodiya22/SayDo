@@ -39,3 +39,73 @@ jobs:
           name: SayDo-Pulse-Beta
           path: src/out/SayDo.apk
           if-no-files-found: error
+
+  preview-check:
+    needs: build
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SayDo-Pulse-Beta
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare native screen checks
+        run: |
+          cat > check.py <<'PY'
+          import subprocess as sp, time, re, xml.etree.ElementTree as ET
+          def adb(*argv):
+              return sp.check_output(['adb',*argv],timeout=50).decode(errors='ignore')
+          pkg='com.saydo.app.beta'
+          print(adb('install','-g','SayDo.apk'))
+          def openhome():
+              adb('shell','am','start','-W','-n',pkg+'/com.saydo.app.MainActivity')
+              time.sleep(2)
+          def screen():
+              time.sleep(1)
+              adb('shell','uiautomator','dump','/sdcard/p.xml')
+              return list(ET.fromstring(adb('exec-out','cat','/sdcard/p.xml')).iter('node'))
+          def tap(q):
+              for _ in range(4):
+                  ns=screen()
+                  for n in ns:
+                      if n.get('resource-id','').endswith('/'+q) or q==n.get('text','').strip():
+                          x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+                          adb('shell','input','tap',str((x+r)//2),str((y+b)//2))
+                          print('Tapped',q)
+                          return
+                  adb('shell','input','swipe','500','1600','500','600','350')
+              raise Exception('Missing '+q+' '+str([n.get('text') for n in ns])[:500])
+          def verify(pulse):
+              labels=[n.get('text') for n in screen()]
+              print('Home',labels[:24])
+              assert 'Ask SayDo' not in labels and 'Focus' not in labels
+              assert ('High priority' in labels)==pulse
+              assert 'Today' in labels
+          openhome()
+          verify(True)
+          for choice in ['Classic','Pulse']:
+              tap('h_avatar')
+              tap('Settings')
+              tap(choice)
+              time.sleep(1)
+              adb('shell','am','force-stop',pkg)
+              openhome()
+              verify(choice=='Pulse')
+          tap('nav_projects')
+          tap('nav_notes')
+          tap('nav_money')
+          tap('nav_today')
+          verify(True)
+          print('Native design smoke test passed')
+          PY
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: python3 check.py
