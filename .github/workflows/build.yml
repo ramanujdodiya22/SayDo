@@ -87,6 +87,19 @@ jobs:
               assert 'Today' in labels
           openhome()
           verify(True)
+          ids={n.get('resource-id','').split('/')[-1]:n for n in screen()}
+          assert 'btn_view' not in ids
+          def top(key):
+              return int(re.findall(r'\d+',ids[key].get('bounds'))[1])
+          assert top('h_date') < top('h_greet')
+          assert 'btn_search' in ids and 'h_avatar' in ids
+          for mode in ['yes','no']:
+              adb('shell','cmd','uimode','night',mode)
+              time.sleep(3)
+              openhome()
+              verify(True)
+              with open('pulse-'+mode+'.png','wb') as f:
+                  f.write(sp.check_output(['adb','exec-out','screencap','-p']))
           for choice in ['Classic','Pulse']:
               tap('h_avatar')
               tap('Settings')
@@ -109,3 +122,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: python3 check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pulse-home-check
+          path: pulse-*.png
