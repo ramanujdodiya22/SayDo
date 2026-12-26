@@ -2,10 +2,11 @@ name: Build SayDo APK
 
 on:
   push:
+    branches: [pulse-preview-94]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -33,10 +34,8 @@ jobs:
           SAYDO_KEY_PASSWORD: ${{ secrets.SAYDO_KEY_PASSWORD }}
         run: bash src/ci/build.sh
 
-      - name: Publish APK
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: build-${{ github.run_number }}
-          name: SayDo build ${{ github.run_number }}
-          body_path: src/out/notes.txt
-          files: src/out/SayDo.apk
+          name: SayDo-Pulse-Beta
+          path: src/out/SayDo.apk
+          if-no-files-found: error
