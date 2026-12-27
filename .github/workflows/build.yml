@@ -74,7 +74,7 @@ jobs:
               time.sleep(1.6)
               adb('shell','uiautomator','dump','/sdcard/p.xml')
               return list(ET.fromstring(adb('exec-out','cat','/sdcard/p.xml')).iter('node'))
-          def find(q,swipe=False,check=False):
+          def find(q,swipe=False,check=False,hold=False):
               for _ in range(5):
                   ns=nodes()
                   if any("Pixel Launcher isn't responding" in n.get('text','') for n in ns):
@@ -91,7 +91,8 @@ jobs:
                           x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
                           a,h=(x+r)//2,(y+b)//2
                           time.sleep(0.6)
-                          if swipe:adb('shell','input','swipe',str(a),str(h),str(min(a+225,1020)),str(h),'230')
+                          if hold:adb('shell','input','swipe',str(a),str(h),str(a),str(h),'950')
+                          elif swipe:adb('shell','input','swipe',str(a),str(h),str(min(a+225,1020)),str(h),'230')
                           elif not check:adb('shell','input','tap',str(a),str(h))
                           print('Verified',q)
                           return
@@ -118,6 +119,9 @@ jobs:
           say('Please create project Jaipur with task call hotel')
           find('Local AI preview',check=True)
           find('Model 0.2',check=True)
+          find('Rate this prediction')
+          find('Review feedback',check=True)
+          find('Save feedback')
           find('Dismiss')
           find('Please create project Jaipur with task call hotel',check=True)
           find('What’s on your mind?',check=True)
@@ -130,6 +134,11 @@ jobs:
           adb('shell','am','force-stop',pkg)
           home()
           find('What’s on your mind?',check=True)
+          find('Chat options')
+          find('Feedback')
+          find('1 reviewed',check=True)
+          find('1 pending corrections',check=True)
+          find('Close')
           find('Attachments')
           find('Take a photo',check=True)
           find('Scan a receipt',check=True)
@@ -148,6 +157,10 @@ jobs:
           home()
           find('Search history')
           adb('shell','input','text','Goa')
+          find('Added “XYZ” to Goa.',hold=True)
+          find('Report incorrect',check=True)
+          find('Correct')
+          find('Save feedback')
           find('Added “XYZ” to Goa.',swipe=True)
           find('↪ Added “XYZ” to Goa.',check=True)
           say('Change this to 123 and remind me tomorrow at 10 AM')
