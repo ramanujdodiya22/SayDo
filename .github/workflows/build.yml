@@ -2,10 +2,11 @@ name: Build SayDo APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -33,6 +34,112 @@ jobs:
           SAYDO_KEY_PASSWORD: ${{ secrets.SAYDO_KEY_PASSWORD }}
         run: bash src/ci/build.sh
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SayDo-Chat-Beta
+          path: |
+            src/out/SayDo.apk
+            src/out/notes.txt
+          if-no-files-found: error
+
+  preview-check:
+    needs: build
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SayDo-Chat-Beta
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare native screen checks
+        run: |
+          cat > check.py <<'PY'
+          import subprocess as sp,time,xml.etree.ElementTree as ET,re
+          def adb(*args):
+              return sp.check_output(['adb',*args],timeout=45).decode(errors='ignore')
+          pkg='com.saydo.app.beta'
+          print(adb('install','-g','SayDo.apk'))
+          adb('shell','settings','put','global','hide_error_dialogs','1')
+          adb('shell','settings','put','secure','anr_show_background','0')
+          adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
+          def nodes():
+              time.sleep(1)
+              adb('shell','uiautomator','dump','/sdcard/p.xml')
+              return list(ET.fromstring(adb('exec-out','cat','/sdcard/p.xml')).iter('node'))
+          def find(q,swipe=False,check=False):
+              for _ in range(4):
+                  ns=nodes()
+                  for n in reversed(ns):
+                      if n.get('resource-id','').endswith('/'+q) or q in (n.get('content-desc'),n.get('text')) or (check and q in n.get('text','')):
+                          x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+                          a,h=(x+r)//2,(y+b)//2
+                          if swipe:adb('shell','input','swipe',str(a),str(h),str(min(a+225,1020)),str(h),'230')
+                          elif not check:adb('shell','input','tap',str(a),str(h))
+                          print('Verified',q)
+                          return
+              raise Exception('Missing '+q+' '+str([(n.get('text'),n.get('content-desc')) for n in ns])[:1300])
+          def home():
+              adb('shell','am','start','-W','-n',pkg+'/com.saydo.app.MainActivity')
+              time.sleep(3)
+              find('nav_center')
+          def say(s):
+              find('Message SayDo')
+              adb('shell','input','text',s.replace(' ','%s'))
+              find('Send message')
+          home()
+          if any(n.get('text')=='Skip' for n in nodes()):find('Skip')
+          for p in ('Goa','Delhi'):
+              say('Create a project called '+p)
+              find('Project “'+p+'” is ready',check=True)
+              say('Add a task called XYZ')
+              find('Added “XYZ” to '+p,check=True)
+          adb('shell','am','force-stop',pkg)
+          home()
+          find('Search history')
+          adb('shell','input','text','Goa')
+          find('Added “XYZ” to Goa.',swipe=True)
+          say('Change this to 123 and remind me tomorrow at 10 AM')
+          find('Task · Goa',check=True)
+          find('Apply')
+          find('Updated “123”',check=True)
+          find('Done')
+          find('Apply')
+          find('Reopen',check=True)
+          find('Undo')
+          find('Undo')
+          find('Done',check=True)
+          find('Back')
+          find('nav_projects')
+          find('Delhi')
+          find('XYZ',check=True)
+          adb('shell','input','keyevent','4')
+          find('Goa')
+          find('123',check=True)
+          print('Passed persistent history, search, swipe, duplicate targeting and reminder edit')
+          PY
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: python3 check.py
+
+  publish:
+    needs: preview-check
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SayDo-Chat-Beta
+          path: src/out
       - name: Publish APK
         uses: softprops/action-gh-release@v2
         with:
