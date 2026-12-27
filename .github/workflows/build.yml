@@ -95,6 +95,7 @@ jobs:
                           elif not check:adb('shell','input','tap',str(a),str(h))
                           print('Verified',q)
                           return
+              print(adb('logcat','-d','-s','SayDoLayout:D')[-1400:])
               raise Exception('Missing '+q+' '+str([(n.get('text'),n.get('content-desc')) for n in ns])[:1300])
           def home():
               adb('shell','am','start','-W','-n',pkg+'/com.saydo.app.MainActivity')
