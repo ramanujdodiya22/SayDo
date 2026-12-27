@@ -44,7 +44,7 @@ jobs:
 
   preview-check:
     needs: build
-    timeout-minutes: 10
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -66,17 +66,25 @@ jobs:
           adb('shell','settings','put','global','hide_error_dialogs','1')
           adb('shell','settings','put','secure','anr_show_background','0')
           adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
+          for key in ['window_animation_scale','transition_animation_scale','animator_duration_scale']:
+              adb('shell','settings','put','global',key,'0')
+          adb('shell','wm','density','320')
+          time.sleep(6)
           def nodes():
-              time.sleep(1)
+              time.sleep(1.6)
               adb('shell','uiautomator','dump','/sdcard/p.xml')
               return list(ET.fromstring(adb('exec-out','cat','/sdcard/p.xml')).iter('node'))
           def find(q,swipe=False,check=False):
-              for _ in range(4):
+              for _ in range(5):
                   ns=nodes()
+                  if any(n.get('text')=='Wait' and n.get('package')=='android' for n in ns):
+                      adb('shell','input','keyevent','4')
+                      continue
                   for n in reversed(ns):
                       if n.get('resource-id','').endswith('/'+q) or q in (n.get('content-desc'),n.get('text')) or (check and q in n.get('text','')):
                           x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
                           a,h=(x+r)//2,(y+b)//2
+                          time.sleep(0.6)
                           if swipe:adb('shell','input','swipe',str(a),str(h),str(min(a+225,1020)),str(h),'230')
                           elif not check:adb('shell','input','tap',str(a),str(h))
                           print('Verified',q)
@@ -87,8 +95,16 @@ jobs:
               time.sleep(3)
               find('nav_center')
           def say(s):
-              find('Message SayDo')
-              adb('shell','input','text',s.replace(' ','%s'))
+              for attempt in range(4):
+                  find('Message SayDo')
+                  time.sleep(1)
+                  adb('shell','input','keycombination','KEYCODE_CTRL_LEFT','KEYCODE_A')
+                  adb('shell','input','keyevent','KEYCODE_DEL')
+                  for part in re.findall('.{1,12}',s):
+                      adb('shell','input','text',part.replace(' ','%s'))
+                      time.sleep(0.25)
+                  if any(n.get('content-desc')=='Message SayDo' and n.get('text')==s for n in nodes()):break
+              else:raise Exception('Emulator input mismatch '+str([n.get('text') for n in nodes()]))
               find('Send message')
           home()
           if any(n.get('text')=='Skip' for n in nodes()):find('Skip')
@@ -102,6 +118,7 @@ jobs:
           find('Search history')
           adb('shell','input','text','Goa')
           find('Added “XYZ” to Goa.',swipe=True)
+          find('↪ Added “XYZ” to Goa.',check=True)
           say('Change this to 123 and remind me tomorrow at 10 AM')
           find('Task · Goa',check=True)
           find('Apply')
@@ -110,7 +127,9 @@ jobs:
           find('Apply')
           find('Reopen',check=True)
           find('Undo')
+          find('Undo this action?',check=True)
           find('Undo')
+          find('Undone',check=True)
           find('Done',check=True)
           find('Back')
           find('nav_projects')
@@ -127,6 +146,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          disable-animations: true
           script: python3 check.py
 
   publish:
