@@ -77,6 +77,12 @@ jobs:
           def find(q,swipe=False,check=False):
               for _ in range(5):
                   ns=nodes()
+                  if any("Pixel Launcher isn't responding" in n.get('text','') for n in ns):
+                      close=next(n for n in ns if n.get('text')=='Close app')
+                      x,y,r,b=map(int,re.findall(r'\d+',close.get('bounds')))
+                      adb('shell','input','tap',str((x+r)//2),str((y+b)//2))
+                      time.sleep(3)
+                      continue
                   if any(n.get('text')=='Wait' and n.get('package')=='android' for n in ns):
                       adb('shell','input','keyevent','4')
                       continue
