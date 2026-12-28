@@ -145,6 +145,7 @@ jobs:
           find('Attachments')
           find('Take a photo',check=True)
           find('Scan a receipt',check=True)
+          open('attachments.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
           adb('shell','input','keyevent','4')
           for p in ('Goa','Delhi'):
               say('Create an project Goa' if p=='Goa' else 'Create a project called '+p)
@@ -163,6 +164,7 @@ jobs:
           adb('shell','input','text','Goa')
           find('Added “XYZ” to Goa.',hold=True)
           find('Report incorrect',check=True)
+          open('menu.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
           find('Correct')
           find('Save feedback')
           find('Added “XYZ” to Goa.',swipe=True)
@@ -199,7 +201,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: chat-preview
-          path: chat.png
+          path: |
+            chat.png
+            menu.png
+            attachments.png
           retention-days: 3
 
   publish:
