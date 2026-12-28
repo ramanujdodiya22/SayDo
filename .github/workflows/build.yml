@@ -28,6 +28,8 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Build ARM64 offline runtime
+        run: bash src/native/build.sh android
       - name: Build APK
         env:
           SAYDO_KEYSTORE_B64: ${{ secrets.SAYDO_KEYSTORE_B64 }}
@@ -142,6 +144,10 @@ jobs:
           find('Private GitHub sync',check=True)
           find('Cancel')
           find('Voice command',check=True)
+          find('Chat options')
+          find('Offline English LLM')
+          find('Experimental',check=True)
+          find('Close')
           find('Attachments')
           find('Take a photo',check=True)
           find('Scan a receipt',check=True)
@@ -207,8 +213,19 @@ jobs:
             attachments.png
           retention-days: 3
 
+  inference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile identical inference core on Linux
+        run: |
+          mkdir src
+          base64 -d project.b64 | tar xJ -C src
+          bash src/native/build.sh host
+      - name: Verify weights and run English model checks
+        run: bash src/native/smoke.sh
   publish:
-    needs: preview-check
+    needs: [preview-check, inference]
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
