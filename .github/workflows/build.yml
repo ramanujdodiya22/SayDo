@@ -40,6 +40,7 @@ jobs:
           path: |
             src/out/SayDo.apk
             src/out/notes.txt
+            src/out/Debug.apk
           if-no-files-found: error
 
   preview-check:
@@ -62,6 +63,11 @@ jobs:
           def adb(*args):
               return sp.check_output(['adb',*args],timeout=45).decode(errors='ignore')
           pkg='com.saydo.app.beta'
+          print(adb('install','-g','Debug.apk'))
+          smoke=adb('shell','am','instrument','-w',pkg+'/com.saydo.app.BatchChecks')
+          print(smoke)
+          assert 'BATCH_PASS' in smoke
+          print(adb('uninstall',pkg))
           print(adb('install','-g','SayDo.apk'))
           adb('shell','settings','put','global','hide_error_dialogs','1')
           adb('shell','settings','put','secure','anr_show_background','0')
