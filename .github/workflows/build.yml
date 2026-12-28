@@ -201,7 +201,7 @@ jobs:
           find('What should I call the Notes group?',check=True)
           say('Trips')
           find('Created Notes group “Trips”.',check=True)
-          find('Trips',swipe=True)
+          find('Created Notes group “Trips”.',swipe=True,check=True)
           find('↪ Notes · Trips',check=True)
           say('Add task book cab')
           find('Linked to “Trips”',check=True)
