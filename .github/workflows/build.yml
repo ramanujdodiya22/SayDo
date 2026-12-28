@@ -141,6 +141,7 @@ jobs:
           find('Private sync · 0')
           find('Private GitHub sync',check=True)
           find('Cancel')
+          find('Voice command',check=True)
           find('Attachments')
           find('Take a photo',check=True)
           find('Scan a receipt',check=True)
@@ -153,6 +154,7 @@ jobs:
                   find('Add task to Goa?',check=True)
                   find('Add')
                   find('Added “Book flight tickets” to Goa',check=True)
+                  open('chat.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
               say('Add a task called XYZ')
               find('Added “XYZ” to '+p,check=True)
           adb('shell','am','force-stop',pkg)
@@ -194,6 +196,11 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: python3 check.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chat-preview
+          path: chat.png
+          retention-days: 3
 
   publish:
     needs: preview-check
