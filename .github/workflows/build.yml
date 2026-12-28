@@ -45,7 +45,7 @@ jobs:
 
   preview-check:
     needs: build
-    timeout-minutes: 15
+    timeout-minutes: 24
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -190,6 +190,25 @@ jobs:
           find('Goa')
           find('123',check=True)
           print('Passed persistent history, search, swipe, duplicate targeting and reminder edit')
+          adb('shell','am','force-stop',pkg)
+          home()
+          say('Note Travel dates')
+          find('Saved “Travel dates”.',swipe=True)
+          find('↪ Saved “Travel dates”.',check=True)
+          say('Add task call Avinash')
+          find('Linked to “Travel dates”',check=True)
+          say('Make a new group in notes')
+          find('What should I call the Notes group?',check=True)
+          say('Trips')
+          find('Created Notes group “Trips”.',check=True)
+          find('Trips',swipe=True)
+          find('↪ Notes · Trips',check=True)
+          say('Add task book cab')
+          find('Linked to “Trips”',check=True)
+          find('Open group · Trips')
+          find('Complete book cab')
+          find('Reopen book cab',check=True)
+          print('Passed note and group swipe reply checks')
           PY
       - uses: reactivecircus/android-emulator-runner@v2
         with:
