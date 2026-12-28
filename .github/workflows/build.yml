@@ -127,6 +127,17 @@ jobs:
           find('Scan a receipt',check=True)
           open('attachments.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
           adb('shell','input','keyevent','4')
+          find('Chat options')
+          find('Offline requests')
+          find('No requests need review.',check=True)
+          find('Close')
+          find('Chat options')
+          find('Chat guide')
+          find('Tap an example',check=True)
+          open('guide.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
+          find('Add task Call the dentist')
+          assert any(n.get('content-desc')=='Message SayDo' and n.get('text')=='Add task Call the dentist' for n in nodes())
+          print('Verified editable guide example')
           say('Please create project Jaipur with task call hotel')
           find('Added “call hotel” to Jaipur',check=True)
           say('Note Pack sunscreen')
@@ -189,6 +200,7 @@ jobs:
             chat.png
             menu.png
             attachments.png
+            guide.png
           retention-days: 3
 
   publish:
