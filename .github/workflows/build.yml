@@ -2,7 +2,7 @@ name: Build SayDo APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, android-tools-4-1]
   workflow_dispatch:
 
 permissions:
