@@ -58,6 +58,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Prepare native screen checks
         run: |
+          python3 -m pip install --quiet Pillow
           cat > check.py <<'PY'
           import subprocess as sp,time,xml.etree.ElementTree as ET,re
           def adb(*args):
@@ -116,6 +117,16 @@ jobs:
                           return
               print(adb('logcat','-d','-s','SayDoLayout:D')[-1400:])
               raise Exception('Missing '+q+' '+str([(n.get('text'),n.get('content-desc')) for n in ns])[:1300])
+          def verify_orb(path):
+              from PIL import Image
+              image=Image.open(path).convert('RGB')
+              w,h=image.size
+              # At 267 dpi the 56dp center button is 93px. Verify its face,
+              # not just a thin sliver above the navigation bar.
+              patch=image.crop((w//2-46,h-173,w//2+46,h-71))
+              red=sum(1 for r,g,b in patch.getdata() if r>175 and r>g+48 and r>b+50)
+              assert red>1600,(path,'Chat orb may be obscured',red)
+              print('Verified visible Chat orb',path,red)
           def home():
               adb('shell','am','start','-W','-n',pkg+'/com.saydo.app.MainActivity')
               time.sleep(3)
@@ -197,9 +208,11 @@ jobs:
           find('Back')
           find('nav_projects',check=True)
           open('today.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
+          verify_orb('today.png')
           find('nav_projects')
           find('Delhi',check=True)
           open('spaces.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
+          verify_orb('spaces.png')
           find('Delhi')
           find('XYZ',check=True)
           adb('shell','input','keyevent','4')
