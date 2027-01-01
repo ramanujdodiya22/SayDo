@@ -62,6 +62,15 @@ jobs:
           import subprocess as sp,time,xml.etree.ElementTree as ET,re
           def adb(*args):
               return sp.check_output(['adb',*args],timeout=45).decode(errors='ignore')
+          import threading
+          def health():
+              while True:
+                  sp.run(['free','-m'])
+                  sp.run(['df','-h','.'])
+                  sp.run(['ps','-C','qemu-system-x86_64','-o','rss,%cpu,etime'])
+                  time.sleep(40)
+          threading.Thread(target=health,daemon=True).start()
+          crash=sp.Popen(['adb','logcat','-b','crash','-v','brief','AndroidRuntime:E','*:S'])
           pkg='com.saydo.app.beta'
           adb('shell','wm','size','900x2000')
           adb('shell','wm','density','300')
@@ -215,6 +224,7 @@ jobs:
           find('Open group · Trips')
           find('Complete book cab')
           find('Reopen book cab',check=True)
+          crash.terminate()
           print('Passed note and group swipe reply checks')
           PY
       - uses: reactivecircus/android-emulator-runner@v2
@@ -224,7 +234,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 2048M
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu off -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -no-metrics
           disable-animations: true
           script: python3 -u check.py
       - uses: actions/upload-artifact@v4
