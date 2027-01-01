@@ -63,6 +63,9 @@ jobs:
           def adb(*args):
               return sp.check_output(['adb',*args],timeout=45).decode(errors='ignore')
           pkg='com.saydo.app.beta'
+          adb('shell','wm','size','900x2000')
+          adb('shell','wm','density','300')
+          time.sleep(5)
           print(adb('install','-g','Debug.apk'))
           smoke=sp.check_output(['adb','shell','am','instrument','-w',pkg+'/com.saydo.app.BatchChecks'],timeout=150).decode(errors='ignore')
           print(smoke)
@@ -74,7 +77,7 @@ jobs:
           adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
           for key in ['window_animation_scale','transition_animation_scale','animator_duration_scale']:
               adb('shell','settings','put','global',key,'0')
-          adb('shell','wm','density','320')
+          adb('shell','wm','density','267')
           time.sleep(6)
           def nodes():
               time.sleep(1.6)
@@ -220,8 +223,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -no-metrics
           disable-animations: true
-          script: python3 check.py
+          script: python3 -u check.py
       - uses: actions/upload-artifact@v4
         with:
           name: chat-preview
