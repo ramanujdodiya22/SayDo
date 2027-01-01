@@ -64,7 +64,7 @@ jobs:
               return sp.check_output(['adb',*args],timeout=45).decode(errors='ignore')
           pkg='com.saydo.app.beta'
           print(adb('install','-g','Debug.apk'))
-          smoke=adb('shell','am','instrument','-w',pkg+'/com.saydo.app.BatchChecks')
+          smoke=sp.check_output(['adb','shell','am','instrument','-w',pkg+'/com.saydo.app.BatchChecks'],timeout=150).decode(errors='ignore')
           print(smoke)
           assert 'BATCH_PASS' in smoke
           print(adb('uninstall',pkg))
@@ -183,7 +183,11 @@ jobs:
           find('Undone',check=True)
           find('Done',check=True)
           find('Back')
+          find('nav_projects',check=True)
+          open('today.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
           find('nav_projects')
+          find('Delhi',check=True)
+          open('spaces.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
           find('Delhi')
           find('XYZ',check=True)
           adb('shell','input','keyevent','4')
@@ -222,6 +226,8 @@ jobs:
         with:
           name: chat-preview
           path: |
+            today.png
+            spaces.png
             chat.png
             menu.png
             attachments.png
