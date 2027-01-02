@@ -258,6 +258,7 @@ jobs:
           disable-animations: true
           script: python3 -u check.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: chat-preview
           path: |
