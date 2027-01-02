@@ -1,4 +1,5 @@
 set -ex
+adb shell wm size 1080x1920
 adb shell wm density 420
 adb install "$1.apk"
 pkg=com.saydo.motionrn
