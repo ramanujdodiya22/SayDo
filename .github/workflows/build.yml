@@ -2,7 +2,7 @@ name: Build SayDo APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, stitch-preview-951]
   workflow_dispatch:
 
 permissions:
@@ -124,9 +124,9 @@ jobs:
               # At 267 dpi the 56dp center button is 93px. Verify its face,
               # not just a thin sliver above the navigation bar.
               patch=image.crop((w//2-46,h-173,w//2+46,h-71))
-              red=sum(1 for r,g,b in patch.getdata() if r>175 and r>g+48 and r>b+50)
-              assert red>1600,(path,'Chat orb may be obscured',red)
-              print('Verified visible Chat orb',path,red)
+              lavender=sum(1 for r,g,b in patch.getdata() if abs(r-217)<12 and abs(g-187)<12 and abs(b-250)<12)
+              assert lavender>1600,(path,'Chat orb may be obscured',lavender)
+              print('Verified visible Chat orb',path,lavender)
           def home():
               adb('shell','am','start','-W','-n',pkg+'/com.saydo.app.MainActivity')
               time.sleep(3)
