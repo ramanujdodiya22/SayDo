@@ -9,7 +9,18 @@ sleep 6
 for i in today spaces money; do
   adb exec-out screencap -p > "$i.png"
   adb shell pidof "$pkg" || { adb logcat -b crash -d; exit 1; }
+  case "$i" in
+    today) adb shell input tap 130 1400 ;;
+    spaces) adb shell input tap 250 1250 ;;
+    money) adb shell input tap 860 880 ;;
+  esac
+  sleep 1
+  adb exec-out screencap -p > "$i-action.png"
   if [ "$i" = today ]; then x=410; else x=915; fi
-  adb shell input tap "$x" 1930
+  adb shell input tap "$x" 2030
   sleep 2
 done
+adb shell input tap 660 2030
+sleep 2
+adb exec-out screencap -p > capture.png
+adb shell pidof "$pkg"

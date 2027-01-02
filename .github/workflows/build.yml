@@ -4,61 +4,21 @@ on:
     branches: [motion-duo]
 permissions:
   contents: read
+  actions: read
 jobs:
   compare:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        kit: [ReactNative]
+        kit: [Flutter, ReactNative]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - run: |
-          base64 -d project.b64 | tar xJ app/src/main/res/font
-          mkdir fonts
-          cp app/src/main/res/font/{instrument_500,bricolage_700,space_mono_400}.ttf fonts/
-      - uses: subosito/flutter-action@v2
-        if: matrix.kit == 'Flutter'
-        with:
-          flutter-version: '3.32.8'
-      - if: matrix.kit == 'Flutter'
-        run: |
-          flutter create --platforms=android --org com.saydo motionflutter
-          cd motionflutter
-          cp ../main.dart lib/main.dart
-          cp -r ../fonts .
-          sed -i '/^flutter:$/a\  fonts:\n    - family: instrument_500\n      fonts:\n        - asset: fonts/instrument_500.ttf\n    - family: bricolage_700\n      fonts:\n        - asset: fonts/bricolage_700.ttf\n    - family: space_mono_400\n      fonts:\n        - asset: fonts/space_mono_400.ttf' pubspec.yaml
-          sed -i 's/label="motionflutter"/label="SayDo Flutter"/' android/app/src/main/AndroidManifest.xml
-          flutter build apk --release --target-platform android-arm64,android-x64
-          cp build/app/outputs/flutter-apk/app-release.apk ../Flutter.apk
-      - uses: actions/setup-node@v4
-        if: matrix.kit == 'ReactNative'
-        with:
-          node-version: 20
-      - if: matrix.kit == 'ReactNative'
-        run: |
-          npm pack @react-native-community/template@0.76.7 --silent
-          tar xf *.tgz
-          cd package/template
-          for f in _*; do [ -f "$f" ] || continue; mv "$f" ".${f#_}"; done
-          npm install --legacy-peer-deps --no-audit react-native-vector-icons@10.2.0
-          rm -f App.tsx
-          cp ../../App.js .
-          cd android
-          mkdir -p app/src/main/assets/fonts
-          cp ../../../fonts/* ../node_modules/react-native-vector-icons/Fonts/MaterialIcons.ttf app/src/main/assets/fonts/
-          sed -i 's/applicationId ".*"/applicationId "com.saydo.motionrn"/' app/build.gradle
-          sed -i 's/>HelloWorld</>SayDo React</' app/src/main/res/values/strings.xml
-          bash gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 -PnewArchEnabled=false --max-workers=2
-          cp app/build/outputs/apk/release/app-release.apk ../../../ReactNative.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.kit }}
-          path: '*.apk'
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.kit == 'Flutter' && '53292473659' || '53292632372' }}
       - run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
