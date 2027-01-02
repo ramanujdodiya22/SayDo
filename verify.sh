@@ -1,5 +1,4 @@
 set -ex
-adb shell wm size 1080x2160
 adb shell wm density 420
 adb install "$1.apk"
 pkg=com.saydo.motionrn
@@ -11,16 +10,16 @@ for i in today spaces money; do
   adb shell pidof "$pkg" || { adb logcat -b crash -d; exit 1; }
   case "$i" in
     today) adb shell input tap 130 1400 ;;
-    spaces) adb shell input tap 250 1250 ;;
-    money) adb shell input tap 860 880 ;;
+    spaces) adb shell input tap 250 1130 ;;
+    money) adb shell input tap 880 815 ;;
   esac
   sleep 1
   adb exec-out screencap -p > "$i-action.png"
-  if [ "$i" = today ]; then x=410; else x=915; fi
-  adb shell input tap "$x" 2030
+  if [ "$i" = today ]; then x=410; else x=890; fi
+  adb shell input tap "$x" 1805
   sleep 2
 done
-adb shell input tap 660 2030
+adb shell input tap 660 1805
 sleep 2
 adb exec-out screencap -p > capture.png
 adb shell pidof "$pkg"
