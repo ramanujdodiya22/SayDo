@@ -209,6 +209,13 @@ jobs:
           find('nav_projects',check=True)
           open('today.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
           verify_orb('today.png')
+          for slot,title in [('nav_notes','Rhythm'),('nav_money','Money')]:
+              find(slot)
+              find(title,check=True)
+              find('tab_title',check=True)
+              file=title.lower()+'.png'
+              open(file,'wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
+              verify_orb(file)
           find('nav_projects')
           find('Delhi',check=True)
           open('spaces.png','wb').write(sp.check_output(['adb','exec-out','screencap','-p']))
@@ -254,6 +261,8 @@ jobs:
         with:
           name: chat-preview
           path: |
+            rhythm.png
+            money.png
             today.png
             spaces.png
             chat.png
